@@ -200,7 +200,9 @@ export function simulate(
         headline = `Price is at your ${usd(target)} target: your plan sells.`;
       } else if ((inZone || (belowZone && p.buyBelowZone)) && plan.cash > 0) {
         action = 'BUY';
-        headline = `Price is inside your buy zone (${usd(p.zoneLow)}-${p.zoneHigh.toLocaleString('en-US')}): your plan keeps buying.`;
+        headline = inZone
+          ? `Price is inside your buy zone (${usd(p.zoneLow)}-${p.zoneHigh.toLocaleString('en-US')}): your plan keeps buying.`
+          : `Price is below your buy zone (under ${usd(p.zoneLow)}): your plan keeps buying.`;
         reasons.push(nextBuyInDays === 0 ? 'A scheduled buy fills at the next daily open (00:00 UTC).' : `Next scheduled buy check in ${nextBuyInDays} day${nextBuyInDays > 1 ? 's' : ''} (if price is still in the zone).`);
       } else if (plan.qty > 0) {
         action = 'HOLD';

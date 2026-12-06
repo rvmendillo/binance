@@ -212,8 +212,9 @@ test('changing the plan in Settings re-runs the simulation', async () => {
   await page.fill('#zh', '2600');
   await page.click('button:has-text("Apply settings")');
   await page.click('.tab:has-text("ETH")');
-  await page.waitForFunction(() => /below your buy zone|Holding/.test(document.querySelector('.decision')?.textContent ?? ''), null, { timeout: 30000 });
-  assert.doesNotMatch(await decision(page), /^BUY/);
+  // price below the zone also counts as a buy
+  await page.waitForFunction(() => /below your buy zone/.test(document.querySelector('.decision')?.textContent ?? ''), null, { timeout: 30000 });
+  assert.match(await decision(page), /^BUY/);
   // invalid input is rejected with a message, settings unchanged
   await page.click('.tab:has-text("Settings")');
   await page.fill('#zl', '3000');

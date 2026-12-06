@@ -16,7 +16,7 @@ It is a **simulator**. It never places orders and needs **no Binance API key**.
 | **Settings** | Currency (pesos or dollars), your plan (zone, buy size and interval, targets, deposits), fees (0.1%, or 0.075% with BNB), slippage, staking yield, risk per trade, edge-filter strictness, custom timeframes per style, and the coin list. |
 
 ### Your plan, exactly as you run it
-The long-term ETH view simulates **your rules**: buy a fixed amount on a schedule (default ₱25,000 a week from ₱500,000) only while the daily close is inside **$1,500-1,700**, keep the ETH **staked** (default 3% a year), and sell at **$4,000+**, then repeat. Your buy zone and target are drawn on the price chart. The plan card shows your simulated holdings, average cost, cash waiting, staking earned and distance to target.
+The long-term ETH view simulates **your rules**: buy a fixed amount on a schedule (default ₱25,000 a week from ₱500,000) while the daily close is inside **$1,500-1,700** or below $1,500, keep the ETH **staked** (default 3% a year), and sell at **$4,000+**, then repeat. Your buy zone and target are drawn on the price chart. The plan card shows your simulated holdings, average cost, cash waiting, staking earned and distance to target.
 
 ### "Convergence on all timeframes"
 For every timeframe in a style, including custom ones Binance does not offer (2m, 10m, 45m, 2d, 5d, 2w, or any you type in), the app runs 15 algorithms in three families:

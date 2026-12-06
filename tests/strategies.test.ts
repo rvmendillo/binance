@@ -48,7 +48,7 @@ describe('My plan (zone DCA)', () => {
   it('does not buy below the zone unless allowed', () => {
     const closes = [...linspace(2000, 1200, 30), ...new Array(30).fill(1200)];
     const s = seriesFromCloses(closes, DAY, Date.UTC(2023, 0, 2));
-    const strict = runBacktest(s, dcaPlan(DEFAULT_DCA_PLAN), { initialCash: 10_000, costs });
+    const strict = runBacktest(s, dcaPlan({ ...DEFAULT_DCA_PLAN, buyBelowZone: false }), { initialCash: 10_000, costs });
     expect(strict.fills.filter((f) => s.c[f.i - 1] < 1500)).toHaveLength(0);
     const loose = runBacktest(s, dcaPlan({ ...DEFAULT_DCA_PLAN, buyBelowZone: true }), { initialCash: 10_000, costs });
     expect(loose.fills.some((f) => f.side === 'buy' && s.c[f.i - 1] < 1500)).toBe(true);
@@ -103,15 +103,14 @@ describe('My plan (zone DCA)', () => {
 });
 
 describe('Plan+ (confluence timing)', () => {
-  it('never buys outside the zone and never sells below cost at the target', () => {
+  it('never buys above the zone (below it counts as a buy) and never sells below the target', () => {
     const d = fixtureSeries('eth-1d-history.json');
     const cf = buildConfluence(d, { baseTf: '1d', tfs: ['2d', '3d', '5d', '1w', '2w', '1M'] });
     const start = d.t.findIndex((t) => t >= Date.UTC(2018, 2, 1));
     const r = runBacktest(d, planPlus(cf, DEFAULT_DCA_PLAN, DEFAULT_PLAN_PLUS), { initialCash: 10_000, costs, startIndex: start });
-    for (const f of r.fills.filter((x) => x.side === 'buy')) {
-      expect(d.c[f.i - 1]).toBeGreaterThanOrEqual(1500);
-      expect(d.c[f.i - 1]).toBeLessThanOrEqual(1700);
-    }
+    const buys = r.fills.filter((x) => x.side === 'buy');
+    for (const f of buys) expect(d.c[f.i - 1]).toBeLessThanOrEqual(1700);
+    expect(buys.some((f) => d.c[f.i - 1] < 1500)).toBe(true); // e.g. June 2022 near $900
     expect(r.fills.filter((x) => x.side === 'sell' && x.reason.startsWith('Target')).every((f) => f.price >= 4000)).toBe(true);
   });
 });

@@ -33,7 +33,7 @@ export interface DcaPlanParams {
 export const DEFAULT_DCA_PLAN: DcaPlanParams = {
   zoneLow: 1500,
   zoneHigh: 1700,
-  buyBelowZone: false,
+  buyBelowZone: true,
   buyEveryDays: 7,
   buyAmount: 500,
   takeProfit: [{ price: 4000, fraction: 1 }],
