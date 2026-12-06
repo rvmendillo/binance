@@ -67,7 +67,7 @@ function ModeContent(props: { c: Controller; view: ModeView; computing: boolean;
       {props.error && <div class="banner error">{props.error}</div>}
       <DecisionCard view={view} />
       <SuggestButton c={c} view={view} />
-      <QuickTrade c={c} symbol={view.symbol} />
+      <QuickTrade c={c} symbol={view.symbol} view={view} />
       {view.plan && (
         <PlanCard
           plan={view.plan}

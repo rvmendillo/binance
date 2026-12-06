@@ -105,3 +105,27 @@ describe('endpoint results', () => {
     expect(toRows('nope')).toEqual([]);
   });
 });
+
+describe('trade buttons unlock only when all analysis converges', () => {
+  const bull = { action: 'BUY' as const, D: 0.45, A: 0.9, B: 0.05, H: 0.5, votes: { bull: 80, bear: 10, neutral: 14 } };
+  it('buy needs the strategy, 80% bullish weight, positive scores and 2:1 readings', async () => {
+    const { convergence } = await import('../src/data/account.ts');
+    expect(convergence(bull).buy).toBe(true);
+    expect(convergence({ ...bull, action: 'WAIT' }).buy).toBe(false);
+    expect(convergence({ ...bull, A: 0.7 }).buyWhy).toMatch(/70% of timeframes are bullish/);
+    expect(convergence({ ...bull, D: 0.1 }).buy).toBe(false);
+    expect(convergence({ ...bull, H: -0.1 }).buy).toBe(false);
+    expect(convergence({ ...bull, votes: { bull: 30, bear: 20, neutral: 5 } }).buy).toBe(false);
+    expect(convergence({ ...bull, D: Number.NaN }).buy).toBe(false);
+    expect(convergence(bull).sell).toBe(false);
+  });
+  it('sell needs the mirror image, or the strategy itself saying SELL', async () => {
+    const { convergence } = await import('../src/data/account.ts');
+    const bear = { action: 'HOLD' as const, D: -0.4, A: 0.05, B: 0.95, H: -0.5, votes: { bull: 5, bear: 70, neutral: 20 } };
+    expect(convergence(bear).sell).toBe(true);
+    expect(convergence({ ...bear, B: 0.6 }).sell).toBe(false);
+    expect(convergence({ ...bull, action: 'SELL' }).sell).toBe(true);
+    // the live market today: plan says BUY but every timeframe is bearish -> buy stays locked
+    expect(convergence({ ...bear, action: 'BUY' }).buy).toBe(false);
+  });
+});

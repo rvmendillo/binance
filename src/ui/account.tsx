@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'preact/hooks';
-import { buildOrder, floorToStep, suggestOrder, type OrderParams, type Suggestion, type SymbolRules } from '../data/account.ts';
+import { buildOrder, convergence, floorToStep, suggestOrder, type Convergence, type OrderParams, type Suggestion, type SymbolRules } from '../data/account.ts';
 import { MODES } from '../engine/presets.ts';
 import type { ModeView } from '../worker/viewModel.ts';
 import { Segmented } from './components.tsx';
 import type { Controller } from './controller.ts';
 import { baseSymbol, fmtAgo, fmtDate, fmtMoney, fmtQty, fmtUsdt } from './format.ts';
+
+/** Whether every algorithm and timeframe agree, for a view's latest candle. */
+export function gateFor(view: ModeView | undefined): Convergence {
+  if (!view) return { buy: false, sell: false, buyWhy: 'analysis still loading', sellWhy: 'analysis still loading' };
+  const s = view.snapshot;
+  return convergence({ action: view.decision.action, D: s.D, A: s.A, B: s.B, H: s.H, votes: s.votes });
+}
 
 /** The app's decision turned into a suggested order for the real account, or null. */
 export function suggestFor(c: Controller, view: ModeView): Suggestion | null {
@@ -27,12 +34,15 @@ export function SuggestButton(props: { c: Controller; view: ModeView }) {
   const { c, view } = props;
   if (!c.bridge || !c.account.connected || (view.decision.action !== 'BUY' && view.decision.action !== 'SELL')) return null;
   const s = suggestFor(c, view);
+  const g = gateFor(view);
+  const open = view.decision.action === 'BUY' ? g.buy : g.sell;
   return (
     <div class="row wrap" style={{ marginTop: '10px' }}>
-      <button class="btn primary" type="button" disabled={!s} onClick={() => s && c.openTicket(s)}>
+      <button class="btn primary" type="button" disabled={!s || !open} onClick={() => s && open && c.openTicket(s)}>
         Review suggested order
       </button>
-      {!s && <span class="tiny muted">Not enough free balance for a suggestion.</span>}
+      {!open && <span class="tiny muted">Locked until all analysis agrees: {view.decision.action === 'BUY' ? g.buyWhy : g.sellWhy}.</span>}
+      {open && !s && <span class="tiny muted">Not enough free balance for a suggestion.</span>}
     </div>
   );
 }
@@ -45,7 +55,8 @@ export function AlertsBar(props: { c: Controller }) {
     <div class="stack" style={{ gap: '8px', marginBottom: '10px' }} aria-live="assertive">
       {c.alerts.map((a) => {
         const view = c.view(a.symbol, a.mode);
-        const s = view ? suggestFor(c, view) : null;
+        const g = gateFor(view);
+        const s = view && (a.action === 'BUY' ? g.buy : g.sell) ? suggestFor(c, view) : null;
         return (
           <div class={`banner ${a.action === 'BUY' ? 'info' : 'error'}`} role="status">
             <div class="row between">
@@ -296,7 +307,7 @@ export function AccountScreen(props: { c: Controller }) {
               Key {a.apiKey} · updated {a.updated ? fmtAgo(a.updated) : '–'} · trading {a.info?.canTrade ? 'allowed' : 'off'}
             </div>
           </section>
-          <QuickTrade c={c} symbol="ETHUSDT" />
+          <QuickTrade c={c} symbol="ETHUSDT" view={c.view('ETHUSDT', c.ui.ethMode)} />
           <section class="card">
             <h2>Open orders</h2>
             {a.openOrders.length === 0 ? (
@@ -369,8 +380,9 @@ function TickerWatch(props: { c: Controller; symbols: string[] }) {
  * Binance (test order) and then asks for the iPhone confirmation; nothing is sent
  * without that confirmation.
  */
-export function QuickTrade(props: { c: Controller; symbol: string }) {
+export function QuickTrade(props: { c: Controller; symbol: string; view: ModeView | undefined }) {
   const { c, symbol } = props;
+  const g = gateFor(props.view);
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   if (!c.bridge || !c.account.connected) return null;
@@ -386,6 +398,7 @@ export function QuickTrade(props: { c: Controller; symbol: string }) {
       const last = c.tickers.get(symbol)?.price ?? 0;
       const amount = side === 'BUY' ? preset / (cur === 'USD' ? 1 : rate) : (freeOf(base) * preset) / 100;
       const built = buildOrder({ symbol, side, type: 'MARKET', amount }, rules, last, { base: freeOf(base), quote: freeOf('USDT') });
+      if (!(side === 'BUY' ? g.buy : g.sell)) throw new Error('Analysis no longer agrees. Nothing was sent.');
       if (!built.params) throw new Error(built.errors.join(' '));
       await c.testOrder({ ...built.params });
       const r = await c.placeOrder({ ...built.params });
@@ -402,18 +415,20 @@ export function QuickTrade(props: { c: Controller; symbol: string }) {
       <div class="stack" style={{ gap: '10px' }}>
         <div class="row wrap">
           {c.settings.buyPresets.map((p) => (
-            <button class="btn qbuy" type="button" disabled={busy || !ready} onClick={() => void run('BUY', p)}>
+            <button class="btn qbuy" type="button" disabled={busy || !ready || !g.buy} onClick={() => void run('BUY', p)}>
               Buy {fmtMoney(p, cur, true)}
             </button>
           ))}
         </div>
         <div class="row wrap">
           {c.settings.sellPresets.map((p) => (
-            <button class="btn qsell" type="button" disabled={busy || freeOf(base) <= 0} onClick={() => void run('SELL', p)}>
+            <button class="btn qsell" type="button" disabled={busy || freeOf(base) <= 0 || !g.sell} onClick={() => void run('SELL', p)}>
               Sell {p}%
             </button>
           ))}
         </div>
+        {!g.buy && <div class="tiny muted" data-testid="buy-lock">Buy locked until all analysis agrees: {g.buyWhy}.</div>}
+        {!g.sell && <div class="tiny muted" data-testid="sell-lock">Sell locked until all analysis agrees: {g.sellWhy}.</div>}
         {msg && <div class={`banner ${msg.kind}`}>{msg.text}</div>}
         <div class="tiny faint">
           Market orders. Each tap is checked with Binance, then you confirm in the iPhone dialog. Change the amounts in Settings.

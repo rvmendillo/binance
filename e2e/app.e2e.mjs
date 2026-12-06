@@ -141,6 +141,19 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
   return { ctx, page, errors, sockets, messages, fxCalls };
 }
 
+
+/** Make the ETH long-term view look fully converged (all timeframes agree) for testing the unlock. */
+async function forceConverge(page, action) {
+  await page.evaluate((action) => {
+    const c = window.__confluence;
+    const v = c.views.get('ETHUSDT|long');
+    const bull = action === 'BUY';
+    v.decision = { ...v.decision, action };
+    v.snapshot = { ...v.snapshot, D: bull ? 0.5 : -0.5, A: bull ? 0.95 : 0.02, B: bull ? 0.02 : 0.95, H: bull ? 0.6 : -0.6, votes: bull ? { bull: 90, bear: 5, neutral: 9 } : { bull: 5, bear: 90, neutral: 9 } };
+    c.emit();
+  }, action);
+}
+
 const decision = async (page) => (await page.textContent('.decision')).replace(/\s+/g, ' ');
 
 test('loads ETH long-term from history and shows a decision with every strategy', async () => {
@@ -383,6 +396,12 @@ test('suggested order needs check and the user\'s tap; nothing is sent automatic
   await page.waitForSelector('text=Balances');
   await page.click('.tab:has-text("ETH")');
   await page.waitForSelector('button:has-text("Review suggested order")', { timeout: 60000 });
+  // the fixture's market is bearish on every timeframe: locked
+  assert.ok(await page.isDisabled('button:has-text("Review suggested order")'));
+  assert.ok(await page.isDisabled('button.qbuy >> nth=0'));
+  assert.match(await page.textContent('[data-testid=buy-lock]'), /Buy locked until all analysis agrees/);
+  await forceConverge(page, 'BUY');
+  await page.waitForFunction(() => !document.querySelector('button.btn.primary:disabled'));
   const ops = () => page.evaluate(() => window.__bridgeCalls.map((m) => m.op));
   assert.ok(!(await ops()).includes('placeOrder'));
   await page.click('button:has-text("Review suggested order")');
@@ -425,12 +444,21 @@ test('preset buy and sell buttons: check, then native confirm; endpoint buttons 
   await page.waitForSelector('button.qbuy:has-text("₱10,000")');
   const calls = () => page.evaluate(() => window.__bridgeCalls.filter((m) => ['testOrder','placeOrder','read','cancelAll','placeOco','ethStake','ethRedeem'].includes(m.op)));
   assert.equal((await calls()).length, 0);
+  assert.ok(await page.isDisabled('button.qbuy:has-text("₱10,000")'));
+  await page.click('.tab:has-text("ETH")');
+  await page.waitForSelector('.decision .pill', { timeout: 60000 });
+  await page.click('.tab:has-text("Account")');
+  await forceConverge(page, 'BUY');
+  await page.waitForSelector('button.qbuy:has-text("₱10,000"):not([disabled])');
+  assert.ok(await page.isDisabled('button.qsell:has-text("50%")'));
   await page.click('button.qbuy:has-text("₱10,000")');
   await page.waitForSelector('text=Order 42 filled');
   let c = await calls();
   assert.deepEqual(c.map((m) => m.op), ['testOrder', 'placeOrder']);
   const usdt = Number(c[1].args.quoteOrderQty);
   assert.ok(usdt > 150 && usdt < 165, `₱10,000 became ${usdt} USDT`);
+  await forceConverge(page, 'SELL');
+  await page.waitForSelector('button.qsell:has-text("50%"):not([disabled])');
   await page.click('button.qsell:has-text("50%")');
   await page.waitForFunction(() => window.__bridgeCalls.filter((m) => m.op === 'placeOrder').length === 2);
   c = await calls();
