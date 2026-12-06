@@ -35,6 +35,12 @@ export const Icon = {
       <circle cx="10" cy="17" r="2" />
     </svg>
   ),
+  account: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <rect x="3" y="6" width="18" height="13" rx="2.5" />
+      <path d="M3 10h18M16 15h2" />
+    </svg>
+  ),
   back: (
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
       <path d="M15 5l-7 7 7 7" />

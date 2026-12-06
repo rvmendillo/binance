@@ -45,3 +45,25 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: NO
+  ConfluenceTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ConfluenceTests
+    dependencies:
+      - target: Confluence
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.confluence.ethsim.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Confluence.app/Confluence
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  Confluence:
+    build:
+      targets:
+        Confluence: all
+        ConfluenceTests: [test]
+    test:
+      targets:
+        - ConfluenceTests

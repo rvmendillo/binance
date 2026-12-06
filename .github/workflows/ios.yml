@@ -85,6 +85,8 @@ jobs:
           print(best[1]); print(best[2], best[3], file=sys.stderr)')
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
+          # native tests: Binance request signing (official example) and order validation
+          xcodebuild test -project Confluence.xcodeproj -scheme Confluence -destination "id=$UDID" -derivedDataPath build-test -quiet
           xcrun simctl install "$UDID" build-sim/Build/Products/Release-iphonesimulator/Confluence.app
           xcrun simctl launch "$UDID" app.confluence.ethsim
           sleep 50

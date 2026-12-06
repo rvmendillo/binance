@@ -4,6 +4,7 @@
  * historical backtest is re-run as each live candle closes, so past and live
  * results form one continuous paper-trading record.
  */
+import { getBridge, keyWarnings, parseAccount, parseRules, type AccountInfo, type Bridge, type Restrictions, type Suggestion, type SymbolRules } from '../data/account.ts';
 import type { Kline } from '../data/binance.ts';
 import { loadFx, type FxLoad } from '../data/fx.ts';
 import { LiveFeed, Market, parseWsKline, type FeedStatus } from '../data/market.ts';
@@ -69,7 +70,7 @@ export function loadSettings(raw: unknown): Settings {
   return merged;
 }
 
-export type Tab = 'eth' | 'coins' | 'projection' | 'settings';
+export type Tab = 'eth' | 'coins' | 'projection' | 'account' | 'settings';
 export interface UiState {
   tab: Tab;
   ethMode: ModeId;
@@ -99,6 +100,25 @@ export class Controller {
   private recomputeTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private tickerUnsubs = new Map<string, () => void>();
+  /** Native bridge to the real Binance account (iPhone app only). */
+  readonly bridge: Bridge | null = getBridge();
+  account: {
+    connected: boolean;
+    apiKey: string;
+    info: AccountInfo | null;
+    warnings: string[];
+    openOrders: { symbol: string; orderId: number; side: string; type: string; price: string; origQty: string; executedQty: string }[];
+    trades: { id: number; price: string; qty: string; quoteQty: string; isBuyer: boolean; time: number; commission: string; commissionAsset: string }[];
+    loading: boolean;
+    error: string | null;
+    updated: number;
+  } = { connected: false, apiKey: '', info: null, warnings: [], openOrders: [], trades: [], loading: false, error: null, updated: 0 };
+  /** Suggestion shown as an order ticket for the user to review (never sent automatically). */
+  ticket: Suggestion | null = null;
+  /** Real-time suggestions: a decision that just turned BUY or SELL on a live candle. */
+  alerts: { id: number; symbol: string; mode: ModeId; action: string; headline: string; time: number }[] = [];
+  private alertId = 0;
+  private rules = new Map<string, SymbolRules>();
   version = 0;
 
   constructor(opts: { market?: Market; feed?: LiveFeed; engine?: EngineClient } = {}) {
@@ -106,7 +126,7 @@ export class Controller {
     const ui = (safeGet(UI_KEY) ?? {}) as Partial<UiState>;
     const modeOk = (m: unknown): m is ModeId => typeof m === 'string' && m in MODES;
     this.ui = {
-      tab: ui.tab && ['eth', 'coins', 'projection', 'settings'].includes(ui.tab) ? ui.tab : 'eth',
+      tab: ui.tab && ['eth', 'coins', 'projection', 'account', 'settings'].includes(ui.tab) ? ui.tab : 'eth',
       ethMode: modeOk(ui.ethMode) ? ui.ethMode : 'long',
       coinsMode: modeOk(ui.coinsMode) ? ui.coinsMode : 'long',
       coin: null,
@@ -130,6 +150,82 @@ export class Controller {
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  dismissAlert(id: number) {
+    this.alerts = this.alerts.filter((a) => a.id !== id);
+    this.emit();
+  }
+
+  openTicket(s: Suggestion | null) {
+    this.ticket = s;
+    this.emit();
+  }
+
+  /** Lot size, tick size and minimum order value for a symbol (public data). */
+  async symbolRules(symbol: string): Promise<SymbolRules> {
+    const hit = this.rules.get(symbol);
+    if (hit) return hit;
+    const info = await this.market.client.getJson<Parameters<typeof parseRules>[0]>(`/api/v3/exchangeInfo?symbol=${encodeURIComponent(symbol)}`);
+    const r = parseRules(info, symbol);
+    this.rules.set(symbol, r);
+    return r;
+  }
+
+  private async accountCall<T>(op: string, args?: Record<string, unknown>): Promise<T> {
+    if (!this.bridge) throw new Error('Your real account is only available in the iPhone app.');
+    return this.bridge.call<T>(op, args);
+  }
+
+  /** Reload status, balances, open orders, recent ETH trades and key permissions. */
+  async refreshAccount(): Promise<void> {
+    if (!this.bridge) return;
+    this.account = { ...this.account, loading: true, error: null };
+    this.emit();
+    try {
+      const st = await this.accountCall<{ connected: boolean; apiKey: string }>('status');
+      if (!st.connected) {
+        this.account = { ...this.account, connected: false, apiKey: '', info: null, openOrders: [], trades: [], warnings: [], loading: false };
+      } else {
+        const [acc, orders, trades, restr] = await Promise.all([
+          this.accountCall<Parameters<typeof parseAccount>[0]>('account'),
+          this.accountCall<Controller['account']['openOrders']>('openOrders'),
+          this.accountCall<Controller['account']['trades']>('myTrades', { symbol: 'ETHUSDT' }),
+          this.accountCall<Restrictions>('restrictions'),
+        ]);
+        this.account = { connected: true, apiKey: st.apiKey, info: parseAccount(acc), openOrders: orders, trades: [...trades].reverse(), warnings: keyWarnings(restr), loading: false, error: null, updated: Date.now() };
+      }
+    } catch (e) {
+      this.account = { ...this.account, loading: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    this.emit();
+  }
+
+  async saveKeys(apiKey: string, secret: string): Promise<void> {
+    await this.accountCall('saveKeys', { apiKey, secret });
+    await this.refreshAccount();
+  }
+
+  async clearKeys(): Promise<void> {
+    await this.accountCall('clearKeys');
+    await this.refreshAccount();
+  }
+
+  /** Exchange-side validation without placing anything. */
+  testOrder(params: Record<string, unknown>) {
+    return this.accountCall('testOrder', params);
+  }
+
+  /** Places a real order only after the native confirmation dialog is accepted. */
+  async placeOrder(params: Record<string, unknown>) {
+    const r = await this.accountCall<{ orderId: number; status: string; executedQty: string; cummulativeQuoteQty: string }>('placeOrder', params);
+    void this.refreshAccount();
+    return r;
+  }
+
+  async cancelOrder(symbol: string, orderId: number) {
+    await this.accountCall('cancelOrder', { symbol, orderId });
+    await this.refreshAccount();
   }
 
   /** Latest rate for any currency, loading it if needed (used to convert typed amounts). */
@@ -263,7 +359,17 @@ export class Controller {
     try {
       const fx = await this.ensureFx();
       const view = await this.engine.simulate({ symbol, mode, interval: preset.baseTf, rows: set.rows, settings: this.settings, liveSince: this.liveSince, fx });
+      const prev = this.views.get(key);
       this.views.set(key, view);
+      // a live candle changed the decision to BUY or SELL: suggest it (the user decides)
+      if (prev && prev.decision.action !== view.decision.action && (view.decision.action === 'BUY' || view.decision.action === 'SELL')) {
+        this.alerts = [{ id: ++this.alertId, symbol, mode, action: view.decision.action, headline: view.decision.headline, time: Date.now() }, ...this.alerts].slice(0, 5);
+        try {
+          navigator.vibrate?.(200);
+        } catch {
+          /* not supported */
+        }
+      }
       this.states.set(key, { phase: 'ready', progress: 1 });
     } catch (e) {
       this.states.set(key, { phase: 'error', progress: 0, error: describeError(e) });

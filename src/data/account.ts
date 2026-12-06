@@ -1,0 +1,212 @@
+/**
+ * Real Binance account features, through the iPhone app's native bridge.
+ *
+ * The page never holds the API secret and cannot place an order on its own: it asks
+ * the native side, which signs requests with the key stored in the iOS Keychain and
+ * shows a native confirmation dialog before any order or cancellation is sent.
+ * There is no automatic trading: suggestions are only ever turned into an order
+ * ticket the user reviews, checks and confirms.
+ */
+
+export interface Bridge {
+  call<T = unknown>(op: string, args?: Record<string, unknown>): Promise<T>;
+}
+
+interface WebkitHandler {
+  postMessage(msg: unknown): Promise<unknown>;
+}
+
+/** The native bridge, or null in a normal browser (account features need the iPhone app). */
+export function getBridge(w: unknown = typeof window !== 'undefined' ? window : undefined): Bridge | null {
+  const h = (w as { webkit?: { messageHandlers?: { binance?: WebkitHandler } } } | undefined)?.webkit?.messageHandlers?.binance;
+  if (!h) return null;
+  return {
+    async call<T>(op: string, args: Record<string, unknown> = {}) {
+      const raw = await h.postMessage({ op, args });
+      return (typeof raw === 'string' ? JSON.parse(raw) : raw) as T;
+    },
+  };
+}
+
+export interface Balance {
+  asset: string;
+  free: number;
+  locked: number;
+}
+
+export interface AccountInfo {
+  canTrade: boolean;
+  balances: Balance[];
+}
+
+export function parseAccount(raw: { canTrade?: boolean; balances?: { asset: string; free: string; locked: string }[] }): AccountInfo {
+  return {
+    canTrade: Boolean(raw.canTrade),
+    balances: (raw.balances ?? [])
+      .map((b) => ({ asset: b.asset, free: Number(b.free), locked: Number(b.locked) }))
+      .filter((b) => b.free + b.locked > 0),
+  };
+}
+
+export interface Restrictions {
+  enableReading?: boolean;
+  enableSpotAndMarginTrading?: boolean;
+  enableWithdrawals?: boolean;
+  ipRestrict?: boolean;
+}
+
+/** Plain-language warnings about the key's permissions. */
+export function keyWarnings(r: Restrictions): string[] {
+  const w: string[] = [];
+  if (r.enableWithdrawals) w.push('This key can withdraw funds. Turn withdrawals off for this key in Binance API Management.');
+  if (!r.ipRestrict) w.push('This key works from any IP address. Restricting it to trusted IPs is safer.');
+  if (r.enableSpotAndMarginTrading === false) w.push('Spot trading is off for this key, so orders will be rejected. Balances and history still work.');
+  return w;
+}
+
+/** Lot and price rules for a symbol, from the public exchangeInfo endpoint. */
+export interface SymbolRules {
+  symbol: string;
+  base: string;
+  quote: string;
+  stepSize: string;
+  minQty: number;
+  tickSize: string;
+  minNotional: number;
+}
+
+export function parseRules(info: { symbols?: { symbol: string; baseAsset: string; quoteAsset: string; filters: Record<string, string>[] }[] }, symbol: string): SymbolRules {
+  const s = info.symbols?.find((x) => x.symbol === symbol);
+  if (!s) throw new Error(`Binance does not list ${symbol}.`);
+  const f = (type: string) => s.filters.find((x) => x.filterType === type) ?? {};
+  const lot = f('LOT_SIZE');
+  const price = f('PRICE_FILTER');
+  const notional = f('NOTIONAL').minNotional ?? f('MIN_NOTIONAL').minNotional ?? '0';
+  return {
+    symbol,
+    base: s.baseAsset,
+    quote: s.quoteAsset,
+    stepSize: lot.stepSize ?? '0.00000001',
+    minQty: Number(lot.minQty ?? 0),
+    tickSize: price.tickSize ?? '0.01',
+    minNotional: Number(notional),
+  };
+}
+
+const decimalsOf = (step: string) => {
+  const t = step.replace(/0+$/, '');
+  const i = t.indexOf('.');
+  return i < 0 ? 0 : t.length - i - 1;
+};
+
+/** Round a value DOWN to a multiple of `step` and format it exactly (no float noise). */
+export function floorToStep(value: number, step: string): string {
+  const d = decimalsOf(step);
+  const scale = 10 ** d;
+  const stepUnits = Math.round(Number(step) * scale);
+  const units = Math.floor(Math.round(value * scale * 1e6) / 1e6 / stepUnits) * stepUnits;
+  return (units / scale).toFixed(d);
+}
+
+export type OrderType = 'MARKET' | 'LIMIT';
+export type Side = 'BUY' | 'SELL';
+
+export interface OrderDraft {
+  symbol: string;
+  side: Side;
+  type: OrderType;
+  /** BUY market: USDT to spend. Otherwise: coin quantity. */
+  amount: number;
+  price?: number;
+}
+
+export interface OrderParams {
+  symbol: string;
+  side: Side;
+  type: OrderType;
+  quantity?: string;
+  quoteOrderQty?: string;
+  price?: string;
+}
+
+/** Turn a draft into exact exchange parameters, or explain what is wrong. */
+export function buildOrder(d: OrderDraft, rules: SymbolRules, lastPrice: number, free: { base: number; quote: number }): { params?: OrderParams; errors: string[]; notional: number } {
+  const errors: string[] = [];
+  if (!(d.amount > 0)) errors.push('Enter an amount.');
+  const price = d.type === 'LIMIT' ? d.price ?? 0 : lastPrice;
+  if (d.type === 'LIMIT' && !(price > 0)) errors.push('Enter a limit price.');
+  const params: OrderParams = { symbol: rules.symbol, side: d.side, type: d.type };
+  let notional = 0;
+  if (d.side === 'BUY' && d.type === 'MARKET') {
+    const q = floorToStep(d.amount, '0.01'); // USDT amounts to the cent
+    params.quoteOrderQty = q;
+    notional = Number(q);
+    if (notional > free.quote + 1e-9) errors.push(`You have ${free.quote.toFixed(2)} ${rules.quote} free.`);
+  } else {
+    const qty = floorToStep(d.amount, rules.stepSize);
+    params.quantity = qty;
+    if (Number(qty) < rules.minQty || Number(qty) <= 0) errors.push(`Minimum quantity is ${rules.minQty} ${rules.base}.`);
+    if (d.type === 'LIMIT') params.price = floorToStep(price, rules.tickSize);
+    notional = Number(qty) * price;
+    if (d.side === 'SELL' && Number(qty) > free.base + 1e-12) errors.push(`You have ${free.base} ${rules.base} free.`);
+    if (d.side === 'BUY' && notional > free.quote + 1e-9) errors.push(`You have ${free.quote.toFixed(2)} ${rules.quote} free.`);
+  }
+  if (notional > 0 && notional < rules.minNotional) errors.push(`Binance needs at least ${rules.minNotional} ${rules.quote} per order.`);
+  return errors.length ? { errors, notional } : { params, errors, notional };
+}
+
+export interface Suggestion {
+  symbol: string;
+  side: Side;
+  type: OrderType;
+  amount: number;
+  why: string;
+}
+
+/**
+ * Turn the app's current decision into a suggested order for the real account.
+ * Only a suggestion: the user edits, checks and confirms it, or ignores it.
+ */
+export function suggestOrder(input: {
+  symbol: string;
+  action: 'BUY' | 'SELL' | 'HOLD' | 'WAIT';
+  mode: string;
+  freeBase: number;
+  freeQuote: number;
+  price: number;
+  /** For the plan: the buy amount in USDT (already converted from pesos). */
+  planBuyUsdt?: number;
+  /** For allocators: target share of the account in the coin. */
+  targetShare?: number;
+  /** For trades: share of the account to put in (risk per trade / stop distance). */
+  tradeShare?: number;
+}): Suggestion | null {
+  const { symbol, action, freeBase, freeQuote, price } = input;
+  const equity = freeQuote + freeBase * price;
+  if (action === 'BUY') {
+    let usdt = 0;
+    let why = '';
+    if (input.planBuyUsdt) {
+      usdt = input.planBuyUsdt;
+      why = 'Your plan buys this amount while ETH is in your zone.';
+    } else if (input.targetShare !== undefined) {
+      usdt = Math.max(0, input.targetShare * equity - freeBase * price);
+      why = `The allocator targets ${(input.targetShare * 100).toFixed(0)}% of your account in this coin.`;
+    } else if (input.tradeShare !== undefined) {
+      usdt = input.tradeShare * equity;
+      why = 'Sized so a stop-out loses about your risk per trade.';
+    }
+    usdt = Math.min(usdt, freeQuote);
+    return usdt >= 5 ? { symbol, side: 'BUY', type: 'MARKET', amount: Math.floor(usdt * 100) / 100, why } : null;
+  }
+  if (action === 'SELL') {
+    let qty = freeBase;
+    let why = 'Your plan sells everything at the target.';
+    if (input.targetShare !== undefined) {
+      qty = Math.max(0, freeBase - (input.targetShare * equity) / price);
+      why = `The allocator targets ${(input.targetShare * 100).toFixed(0)}% of your account in this coin.`;
+    }
+    return qty * price >= 5 ? { symbol, side: 'SELL', type: 'MARKET', amount: qty, why } : null;
+  }
+  return null;
+}

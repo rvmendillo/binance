@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks';
+import { AccountScreen, AlertsBar, OrderTicket } from './account.tsx';
 import { Icon } from './components.tsx';
 import type { Controller, Tab } from './controller.ts';
 import { AssetScreen, CoinsScreen, ProjectionScreen, useController } from './screens.tsx';
@@ -8,6 +9,7 @@ const TABS: { id: Tab; label: string; icon: preact.JSX.Element }[] = [
   { id: 'eth', label: 'ETH', icon: Icon.eth },
   { id: 'coins', label: 'Coins', icon: Icon.coins },
   { id: 'projection', label: 'Projection', icon: Icon.projection },
+  { id: 'account', label: 'Account', icon: Icon.account },
   { id: 'settings', label: 'Settings', icon: Icon.settings },
 ];
 
@@ -19,6 +21,9 @@ export function App(props: { c: Controller }) {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [tab, c.ui.coin]);
+  useEffect(() => {
+    void c.refreshAccount();
+  }, []);
   return (
     <>
       <div class="shell">
@@ -34,11 +39,14 @@ export function App(props: { c: Controller }) {
           </span>
         </header>
         <main>
+          <AlertsBar c={c} />
           {tab === 'eth' && <AssetScreen c={c} symbol="ETHUSDT" mode={c.ui.ethMode} onMode={(m) => c.setUi({ ethMode: m })} />}
           {tab === 'coins' && <CoinsScreen c={c} />}
           {tab === 'projection' && <ProjectionScreen c={c} />}
+          {tab === 'account' && <AccountScreen c={c} />}
           {tab === 'settings' && <SettingsScreen c={c} />}
         </main>
+        <OrderTicket c={c} />
       </div>
       <nav class="tabbar" aria-label="Sections">
         <div class="tabbar-inner">

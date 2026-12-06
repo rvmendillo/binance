@@ -59,6 +59,7 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 }
 
+@MainActor
 struct WebAppView: UIViewRepresentable {
     static let startURL = URL(string: "\(BundleSchemeHandler.scheme)://localhost/index.html")!
 
@@ -70,6 +71,8 @@ struct WebAppView: UIViewRepresentable {
         config.setURLSchemeHandler(BundleSchemeHandler(root: root), forURLScheme: BundleSchemeHandler.scheme)
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
+        // account features: the page asks, native code signs and confirms (secret stays in the Keychain)
+        config.userContentController.addScriptMessageHandler(context.coordinator.bridge, contentWorld: .page, name: "binance")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.isOpaque = false
@@ -83,6 +86,7 @@ struct WebAppView: UIViewRepresentable {
         if #available(iOS 16.4, *) {
             webView.isInspectable = true
         }
+        context.coordinator.bridge.webView = webView
         webView.load(URLRequest(url: Self.startURL))
         context.coordinator.observeForeground(webView)
         return webView
@@ -91,6 +95,7 @@ struct WebAppView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        let bridge = BinanceBridge()
         private var foregroundObserver: NSObjectProtocol?
 
         deinit {

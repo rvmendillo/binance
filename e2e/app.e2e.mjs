@@ -71,15 +71,38 @@ after(async () => {
 });
 
 /** New page with mocked Binance. `rest` can override the REST handler. */
-async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok' } = {}) {
+async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = false } = {}) {
   const ctx = await browser.newContext({ ...devices['iPhone 14'], deviceScaleFactor: 1, ...(viewport ? { viewport } : {}) });
   const page = await ctx.newPage();
   await page.clock.install({ time: NOW });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  if (settings) await page.addInitScript((s) => localStorage.setItem('confluence.settings.v1', JSON.stringify(s)), settings);
+  if (settings) await page.addInitScript((s) => localStorage.setItem('confluence.settings.v2', JSON.stringify(s)), settings);
   // exchange rates: Frankfurter history, and the two "latest rate" fallbacks
+  if (bridge) {
+    // stand-in for the iPhone app's native bridge; records every call
+    await page.addInitScript(() => {
+      const st = { connected: false };
+      window.__bridgeCalls = [];
+      const reply = (o) => Promise.resolve(JSON.stringify(o));
+      window.webkit = { messageHandlers: { binance: { postMessage: (m) => {
+        window.__bridgeCalls.push(m);
+        switch (m.op) {
+          case 'status': return reply({ connected: st.connected, apiKey: st.connected ? 'abcd…wxyz' : '' });
+          case 'saveKeys': st.connected = true; return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
+          case 'clearKeys': st.connected = false; return reply({ connected: false });
+          case 'account': return reply({ canTrade: true, balances: [{ asset: 'USDT', free: '1000.00', locked: '0' }, { asset: 'ETH', free: '0.30000000', locked: '0' }] });
+          case 'openOrders': return reply([]);
+          case 'myTrades': return reply([{ id: 1, price: '1600.00', qty: '0.1', quoteQty: '160', isBuyer: true, time: 1790000000000, commission: '0.0001', commissionAsset: 'ETH' }]);
+          case 'restrictions': return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
+          case 'testOrder': return reply({});
+          case 'placeOrder': return reply({ orderId: 42, status: 'FILLED', executedQty: '0.1735', cummulativeQuoteQty: '391.80' });
+          default: return Promise.reject(new Error('unknown op'));
+        }
+      } } } };
+    });
+  }
   const fxCalls = [];
   await page.route(/frankfurter\.dev|open\.er-api\.com|currency-api/, (route) => {
     fxCalls.push(route.request().url());
@@ -95,6 +118,7 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok' } = {}) {
     }
     if (url.includes('/api/v3/time')) return route.fulfill({ json: { serverTime: await route.request().frame().page().evaluate(() => Date.now()) }, headers: { 'access-control-allow-origin': '*' } });
     if (url.includes('/klines')) return route.fulfill({ json: klines(url), headers: { 'access-control-allow-origin': '*' } });
+    if (url.includes('/exchangeInfo')) return route.fulfill({ json: { symbols: [{ symbol: 'ETHUSDT', baseAsset: 'ETH', quoteAsset: 'USDT', filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01000000' }, { filterType: 'LOT_SIZE', minQty: '0.00010000', stepSize: '0.00010000' }, { filterType: 'NOTIONAL', minNotional: '5.00000000' }] }] }, headers: { 'access-control-allow-origin': '*' } });
     if (url.includes('/ticker/24hr')) {
       const syms = JSON.parse(new URL(url).searchParams.get('symbols'));
       return route.fulfill({ json: syms.map((s) => ({ symbol: s, lastPrice: s === 'ETHUSDT' ? '2505' : '100', priceChangePercent: '1.5', highPrice: '0', lowPrice: '0', quoteVolume: '0' })), headers: { 'access-control-allow-origin': '*' } });
@@ -320,5 +344,72 @@ test('if exchange rates cannot load, it says so instead of showing wrong amounts
   await page.waitForSelector('.banner.error', { timeout: 60000 });
   assert.match(await page.textContent('.banner.error'), /exchange rate/);
   assert.equal(await page.$('.decision'), null);
+  await ctx.close();
+});
+
+test('account tab: only in the iPhone app when there is no native bridge', async () => {
+  const { ctx, page } = await open();
+  await page.click('.tab:has-text("Account")');
+  assert.match(await page.textContent('main'), /only in the iPhone app/);
+  await ctx.close();
+});
+
+test('real account: connect key, see balances and key warnings; secret never stored by the page', async () => {
+  const { ctx, page } = await open({ bridge: true });
+  await page.click('.tab:has-text("Account")');
+  await page.fill('#api-key', 'k'.repeat(64));
+  await page.fill('#api-secret', 's'.repeat(64));
+  await page.click('button:has-text("Save and connect")');
+  await page.waitForSelector('text=Balances');
+  const main = await page.textContent('main');
+  assert.match(main, /can withdraw funds/);
+  assert.match(main, /Bought 0.1 ETH/);
+  assert.match(main, /₱/);
+  const stored = await page.evaluate(() => JSON.stringify(localStorage) + document.cookie);
+  assert.doesNotMatch(stored, /ssssssssss/);
+  await ctx.close();
+});
+
+test('suggested order needs check and the user\'s tap; nothing is sent automatically', async () => {
+  const settings = { plan: { zoneLow: 2200, zoneHigh: 2300, buyBelowZone: false, buyEveryDays: 7, buyAmount: 25000, takeProfit: [{ price: 4000, fraction: 1 }], repeat: true } };
+  const { ctx, page } = await open({ bridge: true, settings });
+  await page.evaluate(() => window.__bridgeCalls.length);
+  await page.click('.tab:has-text("Account")');
+  await page.fill('#api-key', 'k'.repeat(64));
+  await page.fill('#api-secret', 's'.repeat(64));
+  await page.click('button:has-text("Save and connect")');
+  await page.waitForSelector('text=Balances');
+  await page.click('.tab:has-text("ETH")');
+  await page.waitForSelector('button:has-text("Review suggested order")', { timeout: 60000 });
+  const ops = () => page.evaluate(() => window.__bridgeCalls.map((m) => m.op));
+  assert.ok(!(await ops()).includes('placeOrder'));
+  await page.click('button:has-text("Review suggested order")');
+  await page.waitForSelector('[role=dialog]');
+  await page.waitForFunction(() => Number(document.querySelector('#t-amount')?.value) > 0);
+  // ₱25,000 at the fixture's rate on 2026-10-30 (about ₱63.8 per $1) is about 392 USDT
+  const amt = Number(await page.inputValue('#t-amount'));
+  assert.ok(amt > 380 && amt < 400, `suggested ${amt}`);
+  assert.ok(await page.isDisabled('button:has-text("2. Place order")'));
+  await page.click('button:has-text("1. Check with Binance")');
+  await page.waitForSelector('text=accepted this order in a test');
+  assert.deepEqual((await ops()).filter((o) => o.endsWith('Order')), ['testOrder']);
+  await page.click('button:has-text("2. Place order")');
+  await page.waitForSelector('text=Order 42 filled');
+  const calls = await page.evaluate(() => window.__bridgeCalls.filter((m) => m.op === 'placeOrder'));
+  assert.equal(calls.length, 1);
+  assert.deepEqual(Object.keys(calls[0].args).sort(), ['quoteOrderQty', 'side', 'symbol', 'type']);
+  assert.equal(calls[0].args.side, 'BUY');
+  await ctx.close();
+});
+
+test('real-time suggestion appears when a live candle flips the decision', async () => {
+  const { ctx, page, sockets } = await open();
+  await page.waitForSelector('.decision .pill', { timeout: 60000 });
+  await page.waitForTimeout(800);
+  const t = Date.UTC(2026, 10, 1);
+  sockets[0].send(JSON.stringify({ stream: 'ethusdt@kline_1d', data: { e: 'kline', s: 'ETHUSDT', k: { t, T: t + DAY - 1, s: 'ETHUSDT', i: '1d', o: '2505', h: '2510', l: '1580', c: '1650', v: '1000', x: true } } }));
+  await page.waitForSelector('[role=status]:has-text("BUY ETH")', { timeout: 30000 });
+  await page.click('button:has-text("Dismiss")');
+  assert.equal(await page.$('[role=status]:has-text("BUY ETH")'), null);
   await ctx.close();
 });
