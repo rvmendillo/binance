@@ -98,6 +98,10 @@ export interface Settings {
   coins: string[];
   /** First simulated day for long-term mode (ISO date). Fixed so results are stable day to day. */
   longStart: string;
+  /** One-tap buy buttons, in the account currency. */
+  buyPresets: number[];
+  /** One-tap sell buttons, as % of the free coin balance. */
+  sellPresets: number[];
 }
 
 export const DEFAULT_COINS = ['BTCUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'ADAUSDT', 'LINKUSDT', 'AVAXUSDT', 'TRXUSDT', 'SUIUSDT'];
@@ -116,6 +120,8 @@ export const DEFAULT_SETTINGS: Settings = {
   customTfs: {},
   coins: DEFAULT_COINS,
   longStart: '2018-01-01',
+  buyPresets: [5_000, 10_000, 25_000, 50_000],
+  sellPresets: [25, 50, 100],
 };
 
 /** The same defaults expressed in US dollars ($10,000 capital, $500 weekly buys). */
@@ -124,6 +130,7 @@ export const USD_SETTINGS: Settings = {
   currency: 'USD',
   initialCash: 10_000,
   plan: { ...DEFAULT_DCA_PLAN, buyAmount: 500 },
+  buyPresets: [100, 200, 500, 1_000],
 };
 
 export function tfsFor(mode: ModeId, settings: Settings): string[] {

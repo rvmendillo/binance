@@ -64,6 +64,8 @@ export function loadSettings(raw: unknown): Settings {
     trader: { ...DEFAULT_SETTINGS.trader, ...(s.trader ?? {}) },
     customTfs: s.customTfs && typeof s.customTfs === 'object' ? s.customTfs : {},
     coins: Array.isArray(s.coins) && s.coins.every((c) => typeof c === 'string' && /^[A-Z0-9]{2,20}$/.test(c)) ? s.coins : DEFAULT_SETTINGS.coins,
+    buyPresets: Array.isArray(s.buyPresets) && s.buyPresets.length && s.buyPresets.every((x) => typeof x === 'number' && x > 0) ? s.buyPresets.slice(0, 6) : DEFAULT_SETTINGS.buyPresets,
+    sellPresets: Array.isArray(s.sellPresets) && s.sellPresets.length && s.sellPresets.every((x) => typeof x === 'number' && x > 0 && x <= 100) ? s.sellPresets.slice(0, 6) : DEFAULT_SETTINGS.sellPresets,
     longStart: typeof s.longStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.longStart) ? s.longStart : DEFAULT_SETTINGS.longStart,
   };
   if (validateDcaPlan(merged.plan).length) merged.plan = DEFAULT_SETTINGS.plan;
@@ -209,6 +211,18 @@ export class Controller {
   async clearKeys(): Promise<void> {
     await this.accountCall('clearKeys');
     await this.refreshAccount();
+  }
+
+  /** Read-only Binance endpoint from the native allow-list. */
+  readEndpoint(endpoint: string, args: Record<string, unknown> = {}) {
+    return this.accountCall<unknown>('read', { endpoint, ...args });
+  }
+
+  /** Actions that change the account; each one shows a native confirmation first. */
+  async confirmedAction(op: 'cancelAll' | 'placeOco' | 'ethStake' | 'ethRedeem', args: Record<string, unknown>) {
+    const r = await this.accountCall<unknown>(op, args);
+    void this.refreshAccount();
+    return r;
   }
 
   /** Exchange-side validation without placing anything. */

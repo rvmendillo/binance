@@ -5,7 +5,7 @@ import { DAY, parseTf } from '../engine/timeframe.ts';
 import type { ModeView } from '../worker/viewModel.ts';
 import { LinesChart, PriceChart, resolveColor, SERIES_COLORS, type PriceLine } from './charts.tsx';
 import { ChangeChip, ConfluenceCard, DecisionCard, Icon, ModePicker, PerformanceCard, PlanCard, Progress, Segmented, SetupCard, TradesCard } from './components.tsx';
-import { SuggestButton } from './account.tsx';
+import { QuickTrade, SuggestButton } from './account.tsx';
 import type { Controller } from './controller.ts';
 import { baseSymbol, fmtAgo, fmtDate, fmtDays, fmtMoney, fmtMoneyPrice, fmtPct, fmtPrice, fmtUsdt, fmtYears, type Money } from './format.ts';
 
@@ -67,6 +67,7 @@ function ModeContent(props: { c: Controller; view: ModeView; computing: boolean;
       {props.error && <div class="banner error">{props.error}</div>}
       <DecisionCard view={view} />
       <SuggestButton c={c} view={view} />
+      <QuickTrade c={c} symbol={view.symbol} />
       {view.plan && (
         <PlanCard
           plan={view.plan}

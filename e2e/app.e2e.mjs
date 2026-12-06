@@ -97,6 +97,8 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
           case 'myTrades': return reply([{ id: 1, price: '1600.00', qty: '0.1', quoteQty: '160', isBuyer: true, time: 1790000000000, commission: '0.0001', commissionAsset: 'ETH' }]);
           case 'restrictions': return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
           case 'testOrder': return reply({});
+          case 'read': return reply(m.args.endpoint === 'allOrders' ? [{ orderId: 7, side: 'BUY', status: 'FILLED', price: '0', origQty: '0.2', time: 1790000000000 }] : { rows: [] });
+          case 'cancelAll': case 'placeOco': case 'ethStake': case 'ethRedeem': return reply({});
           case 'placeOrder': return reply({ orderId: 42, status: 'FILLED', executedQty: '0.1735', cummulativeQuoteQty: '391.80' });
           default: return Promise.reject(new Error('unknown op'));
         }
@@ -411,5 +413,33 @@ test('real-time suggestion appears when a live candle flips the decision', async
   await page.waitForSelector('[role=status]:has-text("BUY ETH")', { timeout: 30000 });
   await page.click('button:has-text("Dismiss")');
   assert.equal(await page.$('[role=status]:has-text("BUY ETH")'), null);
+  await ctx.close();
+});
+
+test('preset buy and sell buttons: check, then native confirm; endpoint buttons are read-only', async () => {
+  const { ctx, page } = await open({ bridge: true });
+  await page.click('.tab:has-text("Account")');
+  await page.fill('#api-key', 'k'.repeat(64));
+  await page.fill('#api-secret', 's'.repeat(64));
+  await page.click('button:has-text("Save and connect")');
+  await page.waitForSelector('button.qbuy:has-text("₱10,000")');
+  const calls = () => page.evaluate(() => window.__bridgeCalls.filter((m) => ['testOrder','placeOrder','read','cancelAll','placeOco','ethStake','ethRedeem'].includes(m.op)));
+  assert.equal((await calls()).length, 0);
+  await page.click('button.qbuy:has-text("₱10,000")');
+  await page.waitForSelector('text=Order 42 filled');
+  let c = await calls();
+  assert.deepEqual(c.map((m) => m.op), ['testOrder', 'placeOrder']);
+  const usdt = Number(c[1].args.quoteOrderQty);
+  assert.ok(usdt > 150 && usdt < 165, `₱10,000 became ${usdt} USDT`);
+  await page.click('button.qsell:has-text("50%")');
+  await page.waitForFunction(() => window.__bridgeCalls.filter((m) => m.op === 'placeOrder').length === 2);
+  c = await calls();
+  assert.deepEqual(c[3].args, { symbol: 'ETHUSDT', side: 'SELL', type: 'MARKET', quantity: '0.1500' });
+  await page.click('button.chipbtn:has-text("ETH order history")');
+  await page.waitForSelector('[data-testid=endpoint-table]');
+  assert.match(await page.textContent('[data-testid=endpoint-table]'), /FILLED/);
+  const ops = (await calls()).map((m) => m.op);
+  assert.equal(ops.filter((o) => o === 'placeOrder').length, 2);
+  assert.ok(ops.includes('read'));
   await ctx.close();
 });

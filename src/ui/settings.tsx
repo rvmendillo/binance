@@ -33,6 +33,8 @@ interface Draft {
   useEdgeFilter: boolean;
   tfs: Record<ModeId, string>;
   coins: string;
+  buyPresets: string;
+  sellPresets: string;
 }
 
 const pctStr = (x: number) => String(+(x * 100).toFixed(4));
@@ -62,6 +64,8 @@ function toDraft(s: Settings): Draft {
     useEdgeFilter: s.trader.useEdgeFilter,
     tfs: Object.fromEntries(MODE_ORDER.map((m) => [m, (s.customTfs[m]?.length ? s.customTfs[m]! : MODES[m].tfs).join(', ')])) as Record<ModeId, string>,
     coins: s.coins.join(', '),
+    buyPresets: s.buyPresets.join(', '),
+    sellPresets: s.sellPresets.join(', '),
   };
 }
 
@@ -135,8 +139,19 @@ export function fromDraft(d: Draft, base: Settings): { settings?: Settings; erro
     },
     customTfs,
     coins: [...new Set(coins)].filter((c) => c !== 'ETHUSDT'),
+    buyPresets: presetList(d.buyPresets, 'Buy buttons', 1, 1e12, errors),
+    sellPresets: presetList(d.sellPresets, 'Sell buttons', 1, 100, errors),
   };
   return errors.length ? { errors } : { settings, errors };
+}
+
+function presetList(v: string, label: string, lo: number, hi: number, errors: string[]): number[] {
+  const xs = v.split(/[\s,]+/).filter(Boolean).map((x) => Number(x.replace(/[₱$%]/g, '')));
+  if (!xs.length || xs.length > 6 || xs.some((x) => !(x >= lo && x <= hi))) {
+    errors.push(`${label}: give 1 to 6 numbers from ${lo} to ${hi}.`);
+    return [];
+  }
+  return xs;
 }
 
 function Field(props: { id: string; label: string; value: string; onInput: (v: string) => void; hint?: string; type?: string; suffix?: string }) {
@@ -193,7 +208,7 @@ export function SettingsScreen(props: { c: Controller }) {
         const step = y >= 100_000 ? 1000 : y >= 10_000 ? 100 : y >= 1000 ? 10 : 1;
         return String(Math.round(y / step) * step);
       };
-      setD((cur) => ({ ...cur, currency: next, initialCash: conv(cur.initialCash), buyAmount: conv(cur.buyAmount), depositAmount: conv(cur.depositAmount) }));
+      setD((cur) => ({ ...cur, currency: next, initialCash: conv(cur.initialCash), buyAmount: conv(cur.buyAmount), depositAmount: conv(cur.depositAmount), buyPresets: cur.buyPresets.split(/[\s,]+/).filter(Boolean).map(conv).join(', ') }));
       setConvNote(`Amounts converted at ${fmtMoney(next === 'USD' ? rFrom : rTo, next === 'USD' ? from : next)} per $1. Press Apply to use them.`);
     } catch {
       setConvNote('Could not load the exchange rate, so the amounts were not converted. Check them before applying.');
@@ -304,6 +319,13 @@ export function SettingsScreen(props: { c: Controller }) {
           {MODE_ORDER.map((m) => (
             <Field id={`tfs-${m}`} label={`${MODES[m].label} (built from ${MODES[m].baseTf})`} value={d.tfs[m]} onInput={(v) => set('tfs', { ...d.tfs, [m]: v })} hint="Any timeframe that fits whole base candles, for example 7m, 45m, 90m, 2d, 5d, 2w" />
           ))}
+        </div>
+      </section>
+      <section class="card">
+        <h2>Quick trade buttons</h2>
+        <div class="form">
+          <Field id="bp" label="Buy buttons" suffix={sym} value={d.buyPresets} onInput={(v) => set('buyPresets', v)} hint="Amounts to spend, comma separated (up to 6)" />
+          <Field id="sp" label="Sell buttons" suffix="% of free coins" value={d.sellPresets} onInput={(v) => set('sellPresets', v)} hint="For example 25, 50, 100" />
         </div>
       </section>
       <section class="card">

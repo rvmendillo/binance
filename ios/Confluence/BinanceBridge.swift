@@ -189,6 +189,41 @@ final class BinanceBridge: NSObject, WKScriptMessageHandlerWithReply {
             return try await signed("GET", "/api/v3/myTrades", [("symbol", order.symbol), ("limit", "50")])
         case "openOrders":
             return try await signed("GET", "/api/v3/openOrders", [])
+        case "read":
+            // read-only endpoints from a fixed list; parameters are validated
+            guard let name = args["endpoint"] as? String, let ep = ReadEndpoint.all[name] else { throw BridgeError.message("Unknown endpoint.") }
+            return try await signed(ep.method, ep.path, try ep.params(args))
+        case "cancelAll":
+            let symbol = try validSymbol(args["symbol"])
+            guard try await confirm(title: "Cancel all orders?", message: "Cancel every open order on \(symbol)?", action: "Cancel all") else {
+                throw BridgeError.message("Kept the orders.")
+            }
+            return try await signed("DELETE", "/api/v3/openOrders", [("symbol", symbol)])
+        case "placeOco":
+            let symbol = try validSymbol(args["symbol"])
+            let qty = try validDecimal(args["quantity"], "quantity")
+            let take = try validDecimal(args["takeProfit"], "take-profit price")
+            let stop = try validDecimal(args["stopPrice"], "stop price")
+            let limit = try validDecimal(args["stopLimit"], "stop limit price")
+            guard let t = Double(take), let st = Double(stop), let l = Double(limit), t > st, l <= st else {
+                throw BridgeError.message("Take-profit must be above the stop, and the stop limit at or below the stop.")
+            }
+            let base = symbol.hasSuffix("USDT") ? String(symbol.dropLast(4)) : symbol
+            let msg = "Sell \(qty) \(base): take profit at \(take) USDT, or stop out at \(stop) USDT (limit \(limit)).\n\nThis is a REAL order on your Binance account."
+            guard try await confirm(title: "Confirm stop + target", message: msg, action: "Place") else { throw BridgeError.message("Order cancelled. Nothing was sent.") }
+            return try await signed("POST", "/api/v3/orderList/oco", [
+                ("symbol", symbol), ("side", "SELL"), ("quantity", qty),
+                ("aboveType", "LIMIT_MAKER"), ("abovePrice", take),
+                ("belowType", "STOP_LOSS_LIMIT"), ("belowStopPrice", stop), ("belowPrice", limit), ("belowTimeInForce", "GTC"),
+            ])
+        case "ethStake", "ethRedeem":
+            let amount = try validDecimal(args["amount"], "amount")
+            let stake = op == "ethStake"
+            let msg = stake ? "Stake \(amount) ETH in Binance ETH staking (you receive WBETH)." : "Redeem \(amount) WBETH back to ETH."
+            guard try await confirm(title: stake ? "Stake ETH?" : "Redeem WBETH?", message: msg, action: stake ? "Stake" : "Redeem") else {
+                throw BridgeError.message("Cancelled. Nothing was sent.")
+            }
+            return try await signed("POST", stake ? "/sapi/v2/eth-staking/eth/stake" : "/sapi/v1/eth-staking/eth/redeem", [("amount", amount)])
         case "testOrder":
             let order = try OrderRequest(args)
             return try await signed("POST", "/api/v3/order/test", order.params.filter { $0.0 != "newOrderRespType" })
@@ -208,6 +243,17 @@ final class BinanceBridge: NSObject, WKScriptMessageHandlerWithReply {
         default:
             throw BridgeError.message("Unknown operation.")
         }
+    }
+
+    private func validSymbol(_ v: Any?) throws -> String {
+        try OrderRequest(["symbol": v ?? "", "side": "BUY", "type": "MARKET", "quoteOrderQty": "1"]).symbol
+    }
+
+    private func validDecimal(_ v: Any?, _ what: String) throws -> String {
+        guard let s = v as? String, s.range(of: "^[0-9]{1,16}(\\.[0-9]{1,16})?$", options: .regularExpression) != nil, (Double(s) ?? 0) > 0 else {
+            throw BridgeError.message("Invalid \(what).")
+        }
+        return s
     }
 
     private func mask(_ k: String) -> String { k.count > 8 ? "\(k.prefix(4))…\(k.suffix(4))" : "…" }
@@ -260,5 +306,57 @@ final class BinanceBridge: NSObject, WKScriptMessageHandlerWithReply {
             alert.addAction(UIAlertAction(title: action, style: .destructive) { _ in cont.resume(returning: true) })
             presenter.present(alert, animated: true)
         }
+    }
+}
+
+/// Read-only Binance endpoints the page may ask for. Nothing here moves funds.
+struct ReadEndpoint {
+    let method: String
+    let path: String
+    /// Allowed parameters: name -> kind ("symbol", "asset", "limit").
+    let allowed: [String: String]
+
+    static let all: [String: ReadEndpoint] = [
+        "allOrders": ReadEndpoint(method: "GET", path: "/api/v3/allOrders", allowed: ["symbol": "symbol", "limit": "limit"]),
+        "myTrades": ReadEndpoint(method: "GET", path: "/api/v3/myTrades", allowed: ["symbol": "symbol", "limit": "limit"]),
+        "commission": ReadEndpoint(method: "GET", path: "/api/v3/account/commission", allowed: ["symbol": "symbol"]),
+        "orderRateLimit": ReadEndpoint(method: "GET", path: "/api/v3/rateLimit/order", allowed: [:]),
+        "tradeFee": ReadEndpoint(method: "GET", path: "/sapi/v1/asset/tradeFee", allowed: ["symbol": "symbol"]),
+        "accountStatus": ReadEndpoint(method: "GET", path: "/sapi/v1/account/status", allowed: [:]),
+        "tradingStatus": ReadEndpoint(method: "GET", path: "/sapi/v1/account/apiTradingStatus", allowed: [:]),
+        "depositHistory": ReadEndpoint(method: "GET", path: "/sapi/v1/capital/deposit/hisrec", allowed: ["coin": "asset", "limit": "limit"]),
+        "withdrawHistory": ReadEndpoint(method: "GET", path: "/sapi/v1/capital/withdraw/history", allowed: ["coin": "asset", "limit": "limit"]),
+        "dividends": ReadEndpoint(method: "GET", path: "/sapi/v1/asset/assetDividend", allowed: ["asset": "asset", "limit": "limit"]),
+        "fundingWallet": ReadEndpoint(method: "POST", path: "/sapi/v1/asset/get-funding-asset", allowed: ["asset": "asset"]),
+        "userAssets": ReadEndpoint(method: "POST", path: "/sapi/v3/asset/getUserAsset", allowed: ["asset": "asset"]),
+        "earnFlexible": ReadEndpoint(method: "GET", path: "/sapi/v1/simple-earn/flexible/position", allowed: ["asset": "asset"]),
+        "earnLocked": ReadEndpoint(method: "GET", path: "/sapi/v1/simple-earn/locked/position", allowed: ["asset": "asset"]),
+        "ethStakingAccount": ReadEndpoint(method: "GET", path: "/sapi/v2/eth-staking/account", allowed: [:]),
+        "ethStakingHistory": ReadEndpoint(method: "GET", path: "/sapi/v1/eth-staking/eth/history/stakingHistory", allowed: ["size": "limit"]),
+        "ethRewards": ReadEndpoint(method: "GET", path: "/sapi/v1/eth-staking/eth/history/rewardsHistory", allowed: ["size": "limit"]),
+        "wbethRate": ReadEndpoint(method: "GET", path: "/sapi/v1/eth-staking/eth/history/rateHistory", allowed: ["size": "limit"]),
+        "dustAssets": ReadEndpoint(method: "POST", path: "/sapi/v1/asset/dust-btc", allowed: [:]),
+        "convertHistory": ReadEndpoint(method: "GET", path: "/sapi/v1/convert/tradeFlow", allowed: [:]),
+    ]
+
+    func params(_ args: [String: Any]) throws -> [(String, String)] {
+        var out: [(String, String)] = []
+        for (name, kind) in allowed.sorted(by: { $0.key < $1.key }) {
+            guard let raw = args[name] else { continue }
+            let v = "\(raw)"
+            let ok: Bool
+            switch kind {
+            case "symbol": ok = v.range(of: "^[A-Z0-9]{5,20}$", options: .regularExpression) != nil
+            case "asset": ok = v.range(of: "^[A-Z0-9]{2,12}$", options: .regularExpression) != nil
+            default: ok = Int(v).map { $0 >= 1 && $0 <= 1000 } ?? false
+            }
+            guard ok else { throw BridgeError.message("Invalid \(name).") }
+            out.append((name, v))
+        }
+        if path == "/sapi/v1/convert/tradeFlow" {
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            out += [("startTime", String(now - 29 * 86_400_000)), ("endTime", String(now))]
+        }
+        return out
     }
 }

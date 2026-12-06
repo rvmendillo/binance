@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { buildOrder, suggestOrder, type OrderParams, type Suggestion, type SymbolRules } from '../data/account.ts';
+import { buildOrder, floorToStep, suggestOrder, type OrderParams, type Suggestion, type SymbolRules } from '../data/account.ts';
 import { MODES } from '../engine/presets.ts';
 import type { ModeView } from '../worker/viewModel.ts';
 import { Segmented } from './components.tsx';
@@ -296,6 +296,7 @@ export function AccountScreen(props: { c: Controller }) {
               Key {a.apiKey} · updated {a.updated ? fmtAgo(a.updated) : '–'} · trading {a.info?.canTrade ? 'allowed' : 'off'}
             </div>
           </section>
+          <QuickTrade c={c} symbol="ETHUSDT" />
           <section class="card">
             <h2>Open orders</h2>
             {a.openOrders.length === 0 ? (
@@ -341,6 +342,8 @@ export function AccountScreen(props: { c: Controller }) {
               </div>
             )}
           </section>
+          <AccountActions c={c} />
+          <EndpointExplorer c={c} />
           <div class="row wrap">
             <button class="btn" type="button" onClick={() => c.openTicket({ symbol: 'ETHUSDT', side: 'BUY', type: 'MARKET', amount: 0, why: 'Manual order.' })}>
               New ETH order
@@ -359,4 +362,251 @@ export function AccountScreen(props: { c: Controller }) {
 function TickerWatch(props: { c: Controller; symbols: string[] }) {
   useEffect(() => (props.symbols.length ? props.c.watchTickers(props.symbols) : undefined), [props.symbols.join(',')]);
   return null;
+}
+
+/**
+ * One-tap buy and sell buttons with preset amounts. A tap checks the order with
+ * Binance (test order) and then asks for the iPhone confirmation; nothing is sent
+ * without that confirmation.
+ */
+export function QuickTrade(props: { c: Controller; symbol: string }) {
+  const { c, symbol } = props;
+  const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!c.bridge || !c.account.connected) return null;
+  const cur = c.settings.currency;
+  const rate = c.currentRate();
+  const base = baseSymbol(symbol);
+  const freeOf = (a: string) => c.account.info?.balances.find((b) => b.asset === a)?.free ?? 0;
+  const run = async (side: 'BUY' | 'SELL', preset: number) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const rules = await c.symbolRules(symbol);
+      const last = c.tickers.get(symbol)?.price ?? 0;
+      const amount = side === 'BUY' ? preset / (cur === 'USD' ? 1 : rate) : (freeOf(base) * preset) / 100;
+      const built = buildOrder({ symbol, side, type: 'MARKET', amount }, rules, last, { base: freeOf(base), quote: freeOf('USDT') });
+      if (!built.params) throw new Error(built.errors.join(' '));
+      await c.testOrder({ ...built.params });
+      const r = await c.placeOrder({ ...built.params });
+      setMsg({ kind: 'info', text: `Order ${r.orderId} ${r.status.toLowerCase()}: ${r.executedQty} ${base} for ${Number(r.cummulativeQuoteQty).toFixed(2)} USDT.` });
+    } catch (e) {
+      setMsg({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
+    }
+    setBusy(false);
+  };
+  const ready = cur === 'USD' || Number.isFinite(rate);
+  return (
+    <section class="card">
+      <h2>Quick trade {base}</h2>
+      <div class="stack" style={{ gap: '10px' }}>
+        <div class="row wrap">
+          {c.settings.buyPresets.map((p) => (
+            <button class="btn qbuy" type="button" disabled={busy || !ready} onClick={() => void run('BUY', p)}>
+              Buy {fmtMoney(p, cur, true)}
+            </button>
+          ))}
+        </div>
+        <div class="row wrap">
+          {c.settings.sellPresets.map((p) => (
+            <button class="btn qsell" type="button" disabled={busy || freeOf(base) <= 0} onClick={() => void run('SELL', p)}>
+              Sell {p}%
+            </button>
+          ))}
+        </div>
+        {msg && <div class={`banner ${msg.kind}`}>{msg.text}</div>}
+        <div class="tiny faint">
+          Market orders. Each tap is checked with Binance, then you confirm in the iPhone dialog. Change the amounts in Settings.
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const READS: { label: string; endpoint: string; args?: Record<string, unknown> }[] = [
+  { label: 'ETH order history', endpoint: 'allOrders', args: { symbol: 'ETHUSDT', limit: 50 } },
+  { label: 'ETH trades', endpoint: 'myTrades', args: { symbol: 'ETHUSDT', limit: 50 } },
+  { label: 'My fee rate (ETH)', endpoint: 'commission', args: { symbol: 'ETHUSDT' } },
+  { label: 'Trade fees', endpoint: 'tradeFee', args: { symbol: 'ETHUSDT' } },
+  { label: 'Order rate limits', endpoint: 'orderRateLimit' },
+  { label: 'Account status', endpoint: 'accountStatus' },
+  { label: 'API trading status', endpoint: 'tradingStatus' },
+  { label: 'All assets (with funding)', endpoint: 'userAssets' },
+  { label: 'Funding wallet', endpoint: 'fundingWallet' },
+  { label: 'ETH staking account', endpoint: 'ethStakingAccount' },
+  { label: 'ETH staking history', endpoint: 'ethStakingHistory', args: { size: 50 } },
+  { label: 'ETH staking rewards', endpoint: 'ethRewards', args: { size: 50 } },
+  { label: 'WBETH rate history', endpoint: 'wbethRate', args: { size: 30 } },
+  { label: 'Simple Earn flexible', endpoint: 'earnFlexible' },
+  { label: 'Simple Earn locked', endpoint: 'earnLocked' },
+  { label: 'Distributions (rewards, airdrops)', endpoint: 'dividends', args: { limit: 50 } },
+  { label: 'Deposit history', endpoint: 'depositHistory', args: { limit: 50 } },
+  { label: 'Withdrawal history', endpoint: 'withdrawHistory', args: { limit: 50 } },
+  { label: 'Convert history (30 days)', endpoint: 'convertHistory' },
+  { label: 'Small balances (dust)', endpoint: 'dustAssets' },
+];
+
+/** Rows to show for any Binance response: the first array found, or the object itself. */
+export function toRows(data: unknown): Record<string, unknown>[] {
+  if (Array.isArray(data)) return data.filter((x) => x && typeof x === 'object') as Record<string, unknown>[];
+  if (data && typeof data === 'object') {
+    for (const v of Object.values(data)) if (Array.isArray(v) && v.length && typeof v[0] === 'object') return v as Record<string, unknown>[];
+    return [data as Record<string, unknown>];
+  }
+  return [];
+}
+
+const cell = (v: unknown, key: string) => {
+  if (typeof v === 'number' && /time$/i.test(key) && v > 1e12) return fmtDate(v, true);
+  if (v && typeof v === 'object') return JSON.stringify(v);
+  return String(v ?? '');
+};
+
+/** Buttons for read-only Binance endpoints, with the answer shown as a table. */
+export function EndpointExplorer(props: { c: Controller }) {
+  const { c } = props;
+  const [active, setActive] = useState<string | null>(null);
+  const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (r: (typeof READS)[number]) => {
+    setActive(r.label);
+    setBusy(true);
+    setErr(null);
+    setRows(null);
+    try {
+      setRows(toRows(await c.readEndpoint(r.endpoint, r.args)));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  const cols = rows ? [...new Set(rows.slice(0, 50).flatMap((r) => Object.keys(r)))].slice(0, 8) : [];
+  return (
+    <section class="card">
+      <h2>More from your account</h2>
+      <div class="row wrap" style={{ gap: '6px' }}>
+        {READS.map((r) => (
+          <button class="btn chipbtn" type="button" aria-pressed={active === r.label} disabled={busy} onClick={() => void run(r)}>
+            {r.label}
+          </button>
+        ))}
+      </div>
+      {busy && <div class="note" style={{ marginTop: '8px' }}>Loading {active}…</div>}
+      {err && <div class="banner error" style={{ marginTop: '8px' }}>{err}</div>}
+      {rows && (
+        <div style={{ marginTop: '10px' }}>
+          {rows.length === 0 ? (
+            <div class="note">{active}: nothing to show.</div>
+          ) : (
+            <div class="scroll-x">
+              <table class="table" data-testid="endpoint-table">
+                <thead>
+                  <tr>
+                    {cols.map((k) => (
+                      <th>{k}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.slice(0, 50).map((r) => (
+                    <tr>
+                      {cols.map((k) => (
+                        <td>{cell(r[k], k)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+      <div class="tiny faint" style={{ marginTop: '8px' }}>Read-only. Withdrawals are not available in this app.</div>
+    </section>
+  );
+}
+
+/** Account-changing tools: stop + target (OCO), ETH staking, cancel all. Each asks the iPhone first. */
+export function AccountActions(props: { c: Controller }) {
+  const { c } = props;
+  const freeOf = (a: string) => c.account.info?.balances.find((b) => b.asset === a)?.free ?? 0;
+  const last = c.tickers.get('ETHUSDT')?.price ?? 0;
+  const [qty, setQty] = useState('');
+  const [take, setTake] = useState('4000');
+  const [stop, setStop] = useState('');
+  const [stakeAmt, setStakeAmt] = useState('');
+  const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const act = async (f: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await f();
+      setMsg({ kind: 'info', text: ok });
+    } catch (e) {
+      setMsg({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
+    }
+    setBusy(false);
+  };
+  const oco = async () => {
+    const rules = await c.symbolRules('ETHUSDT');
+    const q = floorToStep(Number(qty) || freeOf('ETH'), rules.stepSize);
+    const st = Number(stop) || last * 0.85;
+    await c.confirmedAction('placeOco', {
+      symbol: 'ETHUSDT',
+      quantity: q,
+      takeProfit: floorToStep(Number(take), rules.tickSize),
+      stopPrice: floorToStep(st, rules.tickSize),
+      stopLimit: floorToStep(st * 0.995, rules.tickSize),
+    });
+  };
+  return (
+    <section class="card">
+      <h2>Protect and stake</h2>
+      <div class="form">
+        <div class="small" style={{ fontWeight: 650 }}>Stop + target on ETH (one cancels the other)</div>
+        <div class="pair">
+          <div class="field">
+            <label for="oco-qty">ETH quantity</label>
+            <input id="oco-qty" type="text" inputMode="decimal" placeholder={String(freeOf('ETH'))} value={qty} onInput={(e) => setQty((e.target as HTMLInputElement).value)} />
+          </div>
+          <div class="field">
+            <label for="oco-take">Sell target ($)</label>
+            <input id="oco-take" type="text" inputMode="decimal" value={take} onInput={(e) => setTake((e.target as HTMLInputElement).value)} />
+          </div>
+        </div>
+        <div class="field">
+          <label for="oco-stop">Stop price ($)</label>
+          <input id="oco-stop" type="text" inputMode="decimal" placeholder={last ? (last * 0.85).toFixed(2) : ''} value={stop} onInput={(e) => setStop((e.target as HTMLInputElement).value)} />
+          <div class="hint">Empty = 15% below the current price. Empty quantity = all free ETH.</div>
+        </div>
+        <button class="btn" type="button" disabled={busy || freeOf('ETH') <= 0} onClick={() => void act(oco, 'Stop and target placed.')}>
+          Place stop + target…
+        </button>
+        <div class="divider" />
+        <div class="small" style={{ fontWeight: 650 }}>Binance ETH staking (WBETH)</div>
+        <div class="field">
+          <label for="stake-amt">Amount</label>
+          <input id="stake-amt" type="text" inputMode="decimal" value={stakeAmt} onInput={(e) => setStakeAmt((e.target as HTMLInputElement).value)} />
+          <div class="hint">
+            Free: {fmtQty(freeOf('ETH'))} ETH · {fmtQty(freeOf('WBETH'))} WBETH
+          </div>
+        </div>
+        <div class="row wrap">
+          <button class="btn" type="button" disabled={busy || !(Number(stakeAmt) > 0)} onClick={() => void act(() => c.confirmedAction('ethStake', { amount: stakeAmt }), 'Staked.')}>
+            Stake ETH…
+          </button>
+          <button class="btn" type="button" disabled={busy || !(Number(stakeAmt) > 0)} onClick={() => void act(() => c.confirmedAction('ethRedeem', { amount: stakeAmt }), 'Redeem requested.')}>
+            Redeem WBETH…
+          </button>
+        </div>
+        <div class="divider" />
+        <button class="btn ghost" type="button" disabled={busy} onClick={() => void act(() => c.confirmedAction('cancelAll', { symbol: 'ETHUSDT' }), 'All ETH orders cancelled.')}>
+          Cancel all ETH orders…
+        </button>
+        {msg && <div class={`banner ${msg.kind}`}>{msg.text}</div>}
+      </div>
+    </section>
+  );
 }

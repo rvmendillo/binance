@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { toRows } from '../src/ui/account.tsx';
 import { buildOrder, floorToStep, getBridge, keyWarnings, parseAccount, parseRules, suggestOrder } from '../src/data/account.ts';
 
 // shape of Binance /api/v3/exchangeInfo?symbol=ETHUSDT (filters trimmed to the ones used)
@@ -93,5 +94,14 @@ describe('account parsing and key safety', () => {
     const b = getBridge({ webkit: { messageHandlers: { binance: { postMessage: async (m: unknown) => (calls.push(m), '{"ok":1}') } } } })!;
     expect(await b.call('status')).toEqual({ ok: 1 });
     expect(calls).toEqual([{ op: 'status', args: {} }]);
+  });
+});
+
+describe('endpoint results', () => {
+  it('shows the first list in a response, or the object itself', () => {
+    expect(toRows([{ a: 1 }])).toEqual([{ a: 1 }]);
+    expect(toRows({ total: 1, rows: [{ b: 2 }] })).toEqual([{ b: 2 }]);
+    expect(toRows({ x: 1 })).toEqual([{ x: 1 }]);
+    expect(toRows('nope')).toEqual([]);
   });
 });

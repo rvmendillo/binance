@@ -28,3 +28,14 @@ final class BinanceBridgeTests: XCTestCase {
         for b in bad { XCTAssertThrowsError(try OrderRequest(b), "\(b)") }
     }
 }
+
+final class ReadEndpointTests: XCTestCase {
+    func testParamsAreValidated() throws {
+        let ep = ReadEndpoint.all["allOrders"]!
+        XCTAssertEqual(try ep.params(["symbol": "ETHUSDT", "limit": 50, "evil": "x"]).map { "\($0.0)=\($0.1)" }, ["limit=50", "symbol=ETHUSDT"])
+        XCTAssertThrowsError(try ep.params(["symbol": "eth&x"]))
+        XCTAssertThrowsError(try ep.params(["limit": 5000]))
+        XCTAssertNil(ReadEndpoint.all["withdraw"])
+        XCTAssertFalse(ReadEndpoint.all.values.contains { $0.path.contains("withdraw/apply") })
+    }
+}
