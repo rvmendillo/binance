@@ -231,27 +231,29 @@ export interface Convergence {
 
 /**
  * Trade buttons unlock only when every layer agrees:
- * BUY  = the strategy says BUY, at least 80% of timeframe weight is bullish, the overall
- *        and big-picture scores are clearly positive, and bullish algorithm readings
- *        outnumber bearish ones at least 2 to 1.
- * SELL = the mirror image: at least 80% bearish, scores clearly negative, bearish readings
- *        2 to 1 (or the strategy itself says SELL, e.g. your plan's target was hit).
+ * BUY  = contrarian: the strategy says BUY (price in or below your zone) AND the market
+ *        is in a converged bearish moment: at least 80% of timeframe weight bearish,
+ *        overall and big-picture scores clearly negative, bearish readings 2 to 1.
+ *        Buying happens on fear, not when most of the market is buying.
+ * SELL = the mirror image: a converged bullish moment (at least 80% bullish, scores
+ *        clearly positive, bullish readings 2 to 1), or the strategy itself says SELL
+ *        (e.g. your plan's target was hit). Sell into strength, not into panic.
  */
 export function convergence(x: ConvergenceInput, minAgree = 0.8, minScore = 0.2): Convergence {
   const ok = (v: number) => Number.isFinite(v);
   const why = (checks: [boolean, string][]) => checks.filter(([pass]) => !pass).map(([, m]) => m);
   const b = why([
-    [x.action === 'BUY', 'the strategy does not say BUY'],
-    [ok(x.A) && x.A >= minAgree, `only ${Math.round((x.A || 0) * 100)}% of timeframes are bullish (needs ${minAgree * 100}%)`],
-    [ok(x.D) && x.D >= minScore, `overall score ${ok(x.D) ? x.D.toFixed(2) : '–'} is below ${minScore}`],
-    [ok(x.H) && x.H > 0, 'the higher timeframes are not bullish'],
-    [x.votes.bull >= 2 * Math.max(1, x.votes.bear), `algorithms split ${x.votes.bull} bullish / ${x.votes.bear} bearish`],
-  ]);
-  const s = why([
-    [ok(x.B) && x.B >= minAgree, `only ${Math.round((x.B || 0) * 100)}% of timeframes are bearish (needs ${minAgree * 100}%)`],
-    [ok(x.D) && x.D <= -minScore, `overall score ${ok(x.D) ? x.D.toFixed(2) : '–'} is above -${minScore}`],
+    [x.action === 'BUY', 'price is not in or below your buy zone'],
+    [ok(x.B) && x.B >= minAgree, `only ${Math.round((x.B || 0) * 100)}% of timeframes are bearish (buys wait for at least ${minAgree * 100}%)`],
+    [ok(x.D) && x.D <= -minScore, `overall score ${ok(x.D) ? x.D.toFixed(2) : '–'} is not below -${minScore}`],
     [ok(x.H) && x.H < 0, 'the higher timeframes are not bearish'],
     [x.votes.bear >= 2 * Math.max(1, x.votes.bull), `algorithms split ${x.votes.bull} bullish / ${x.votes.bear} bearish`],
+  ]);
+  const s = why([
+    [ok(x.A) && x.A >= minAgree, `only ${Math.round((x.A || 0) * 100)}% of timeframes are bullish (sells wait for at least ${minAgree * 100}% or your target)`],
+    [ok(x.D) && x.D >= minScore, `overall score ${ok(x.D) ? x.D.toFixed(2) : '–'} is not above ${minScore}`],
+    [ok(x.H) && x.H > 0, 'the higher timeframes are not bullish'],
+    [x.votes.bull >= 2 * Math.max(1, x.votes.bear), `algorithms split ${x.votes.bull} bullish / ${x.votes.bear} bearish`],
   ]);
   const sell = x.action === 'SELL' || s.length === 0;
   return { buy: b.length === 0, sell, buyWhy: b.join('; '), sellWhy: sell ? '' : s.join('; ') };

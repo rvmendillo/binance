@@ -147,7 +147,8 @@ async function forceConverge(page, action) {
   await page.evaluate((action) => {
     const c = window.__confluence;
     const v = c.views.get('ETHUSDT|long');
-    const bull = action === 'BUY';
+    // buys unlock in converged bearish moments, sells in converged bullish ones (contrarian)
+    const bull = action === 'SELL';
     v.decision = { ...v.decision, action };
     v.snapshot = { ...v.snapshot, D: bull ? 0.5 : -0.5, A: bull ? 0.95 : 0.02, B: bull ? 0.02 : 0.95, H: bull ? 0.6 : -0.6, votes: bull ? { bull: 90, bear: 5, neutral: 9 } : { bull: 5, bear: 90, neutral: 9 } };
     c.emit();
@@ -397,10 +398,16 @@ test('suggested order needs check and the user\'s tap; nothing is sent automatic
   await page.waitForSelector('text=Balances');
   await page.click('.tab:has-text("ETH")');
   await page.waitForSelector('button:has-text("Review suggested order")', { timeout: 60000 });
-  // the fixture's market is bearish on every timeframe: locked
+  // lock while most of the market is bullish
+  await page.evaluate(() => {
+    const c = window.__confluence;
+    const v = c.views.get('ETHUSDT|long');
+    v.snapshot = { ...v.snapshot, D: 0.5, A: 0.95, B: 0.02, H: 0.6, votes: { bull: 90, bear: 5, neutral: 9 } };
+    c.emit();
+  });
   assert.ok(await page.isDisabled('button:has-text("Review suggested order")'));
   assert.ok(await page.isDisabled('button.qbuy >> nth=0'));
-  assert.match(await page.textContent('[data-testid=buy-lock]'), /Buy locked until all analysis agrees/);
+  assert.match(await page.textContent('[data-testid=buy-lock]'), /Buy unlocks in a converged bearish moment: .*bearish/);
   await forceConverge(page, 'BUY');
   await page.waitForFunction(() => !document.querySelector('button.btn.primary:disabled'));
   const ops = () => page.evaluate(() => window.__bridgeCalls.map((m) => m.op));

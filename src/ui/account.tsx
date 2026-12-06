@@ -427,8 +427,8 @@ export function QuickTrade(props: { c: Controller; symbol: string; view: ModeVie
             </button>
           ))}
         </div>
-        {!g.buy && <div class="tiny muted" data-testid="buy-lock">Buy locked until all analysis agrees: {g.buyWhy}.</div>}
-        {!g.sell && <div class="tiny muted" data-testid="sell-lock">Sell locked until all analysis agrees: {g.sellWhy}.</div>}
+        {!g.buy && <div class="tiny muted" data-testid="buy-lock">Buy unlocks in a converged bearish moment: {g.buyWhy}.</div>}
+        {!g.sell && <div class="tiny muted" data-testid="sell-lock">Sell unlocks in a converged bullish moment or at your target: {g.sellWhy}.</div>}
         {msg && <div class={`banner ${msg.kind}`}>{msg.text}</div>}
         <div class="tiny faint">
           Market orders. Each tap is checked with Binance, then you confirm in the iPhone dialog. Change the amounts in Settings.
