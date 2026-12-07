@@ -314,3 +314,31 @@ export function checkWithdraw(w: { address: string; tag: string; amount: number 
   }
   return errors.length ? { errors } : { amount, errors };
 }
+
+/** An address saved in the user's Binance address book. */
+export interface SavedAddress {
+  name: string;
+  coin: string;
+  network: string;
+  address: string;
+  addressTag: string;
+  whitelisted: boolean;
+}
+
+export function parseSavedAddresses(raw: unknown): SavedAddress[] {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((a: Record<string, unknown>) => a && typeof a.address === 'string')
+    .map((a: Record<string, unknown>) => ({
+      name: String(a.name ?? ''),
+      coin: String(a.coin ?? ''),
+      network: String(a.network ?? ''),
+      address: String(a.address),
+      addressTag: String(a.addressTag ?? ''),
+      whitelisted: Boolean(a.whiteStatus),
+    }));
+}
+
+/** Saved addresses usable for this coin (Binance stores some for any coin on a network). */
+export function addressesFor(list: SavedAddress[], coin: string, networks: string[]): SavedAddress[] {
+  return list.filter((a) => (!a.coin || a.coin === coin) && networks.includes(a.network));
+}

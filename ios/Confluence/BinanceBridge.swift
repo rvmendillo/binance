@@ -357,6 +357,7 @@ struct ReadEndpoint {
         "ethStakingHistory": ReadEndpoint(method: "GET", path: "/sapi/v1/eth-staking/eth/history/stakingHistory", allowed: ["size": "limit"]),
         "ethRewards": ReadEndpoint(method: "GET", path: "/sapi/v1/eth-staking/eth/history/rewardsHistory", allowed: ["size": "limit"]),
         "wbethRate": ReadEndpoint(method: "GET", path: "/sapi/v1/eth-staking/eth/history/rateHistory", allowed: ["size": "limit"]),
+        "withdrawAddresses": ReadEndpoint(method: "GET", path: "/sapi/v1/capital/withdraw/address/list", allowed: [:]),
         "coinConfig": ReadEndpoint(method: "GET", path: "/sapi/v1/capital/config/getall", allowed: [:]),
         "dustAssets": ReadEndpoint(method: "POST", path: "/sapi/v1/asset/dust-btc", allowed: [:]),
         "convertHistory": ReadEndpoint(method: "GET", path: "/sapi/v1/convert/tradeFlow", allowed: [:]),

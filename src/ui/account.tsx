@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { buildOrder, checkWithdraw, convergence, floorToStep, parseNetworks, suggestOrder, type WithdrawNetwork, type Convergence, type OrderParams, type Suggestion, type SymbolRules } from '../data/account.ts';
+import { addressesFor, buildOrder, checkWithdraw, parseSavedAddresses, type SavedAddress, convergence, floorToStep, parseNetworks, suggestOrder, type WithdrawNetwork, type Convergence, type OrderParams, type Suggestion, type SymbolRules } from '../data/account.ts';
 import { MODES } from '../engine/presets.ts';
 import type { ModeView } from '../worker/viewModel.ts';
 import { Segmented } from './components.tsx';
@@ -641,6 +641,20 @@ export function WithdrawCard(props: { c: Controller }) {
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [netState, setNetState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  const [book, setBook] = useState<SavedAddress[] | null>(null);
+  const [bookErr, setBookErr] = useState<string | null>(null);
+  useEffect(() => {
+    c.readEndpoint('withdrawAddresses').then(
+      (r) => setBook(parseSavedAddresses(r)),
+      (e: Error) => setBookErr(e.message),
+    );
+  }, []);
+  const saved = book && netState === 'ready' ? addressesFor(book, coin, nets.filter((x) => x.withdrawEnable).map((x) => x.network)) : [];
+  const useSaved = (a: SavedAddress) => {
+    setNet(a.network);
+    setAddress(a.address);
+    setTag(a.addressTag);
+  };
   const free = c.account.info?.balances.find((b) => b.asset === coin)?.free ?? 0;
   // networks come only from Binance's own list; nothing can be typed in
   const n = netState === 'ready' ? nets.find((x) => x.network === net) : undefined;
@@ -726,6 +740,30 @@ export function WithdrawCard(props: { c: Controller }) {
           )}
           <div class="hint">Only Binance's networks for this coin can be chosen. Pick the one your destination address is on.</div>
         </div>
+        {coin && netState === 'ready' && (
+          <div class="field">
+            <label>Saved addresses (from your Binance address book)</label>
+            <div class="netlist" data-testid="saved-addresses">
+              {saved.map((a) => (
+                <button type="button" role="radio" class="netrow" aria-checked={address === a.address && net === a.network} onClick={() => useSaved(a)}>
+                  <span class="netdot" aria-hidden="true" />
+                  <span class="grow" style={{ minWidth: 0 }}>
+                    <strong>{a.name || 'Unnamed'}</strong> <span class="muted">({a.network})</span>
+                    <span class="tiny muted mono" style={{ display: 'block', overflowWrap: 'anywhere' }}>
+                      {a.address}
+                      {a.addressTag ? ` · memo ${a.addressTag}` : ''}
+                    </span>
+                  </span>
+                </button>
+              ))}
+              {!saved.length && (
+                <div class="note">
+                  {bookErr ? `Could not load your address book: ${bookErr}` : book ? `No saved ${coin} addresses. Add them in Binance under Wallet > Withdraw > Address Management.` : 'Loading…'}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         <div class="field">
           <label for="w-addr">Address</label>
           <input id="w-addr" type="text" autoComplete="off" autoCapitalize="off" spellcheck={false} value={address} onInput={(e) => setAddress((e.target as HTMLInputElement).value)} />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toRows } from '../src/ui/account.tsx';
-import { checkWithdraw, parseNetworks, buildOrder, floorToStep, getBridge, keyWarnings, parseAccount, parseRules, suggestOrder } from '../src/data/account.ts';
+import { addressesFor, parseSavedAddresses, checkWithdraw, parseNetworks, buildOrder, floorToStep, getBridge, keyWarnings, parseAccount, parseRules, suggestOrder } from '../src/data/account.ts';
 
 // shape of Binance /api/v3/exchangeInfo?symbol=ETHUSDT (filters trimmed to the ones used)
 const info = {
@@ -162,5 +162,20 @@ describe('withdrawals', () => {
     expect(e({ address: 'rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY', tag: '', amount: 5 }, xrp, 10)).toMatch(/memo/);
     expect(checkWithdraw({ address: 'rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY', tag: '12345', amount: 5 }, xrp, 10).errors).toEqual([]);
     expect(checkWithdraw({ address: addr, tag: '', amount: 1 }, undefined, 1).errors).toEqual(['Choose a network.']);
+  });
+});
+
+describe('saved addresses', () => {
+  it('parses the address book and keeps only usable networks for the coin', () => {
+    const book = parseSavedAddresses([
+      { name: 'Ledger', coin: 'ETH', network: 'ETH', address: '0xabc', addressTag: '', whiteStatus: true },
+      { name: 'Any coin', coin: '', network: 'ARBITRUM', address: '0xdef', addressTag: '' },
+      { name: 'XRP', coin: 'XRP', network: 'XRP', address: 'rXYZ', addressTag: '123' },
+      { bad: true },
+    ]);
+    expect(book).toHaveLength(3);
+    expect(addressesFor(book, 'ETH', ['ETH', 'ARBITRUM']).map((a) => a.name)).toEqual(['Ledger', 'Any coin']);
+    expect(addressesFor(book, 'ETH', ['ETH']).map((a) => a.name)).toEqual(['Ledger']);
+    expect(addressesFor(book, 'XRP', ['XRP'])[0].addressTag).toBe('123');
   });
 });

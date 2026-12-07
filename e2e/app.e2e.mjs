@@ -98,7 +98,8 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
           case 'restrictions': return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
           case 'testOrder': return reply({});
           case 'withdraw': return reply({ id: 'w-123' });
-          case 'read': if (m.args.endpoint === 'coinConfig') return reply([{ coin: 'ETH', networkList: [{ network: 'ETH', name: 'Ethereum (ERC20)', withdrawEnable: true, withdrawFee: '0.0008', withdrawMin: '0.0016', withdrawMax: '10000', withdrawIntegerMultiple: '0.00000001', addressRegex: '^(0x)[0-9A-Fa-f]{40}$', memoRegex: '', sameAddress: false }] }]);
+          case 'read': if (m.args.endpoint === 'withdrawAddresses') return reply([{ name: 'Ledger', coin: 'ETH', network: 'ETH', address: '0x' + 'c'.repeat(40), addressTag: '', whiteStatus: true }, { name: 'Old BSC', coin: 'ETH', network: 'BSC', address: '0x' + 'd'.repeat(40), addressTag: '', whiteStatus: false }]);
+            if (m.args.endpoint === 'coinConfig') return reply([{ coin: 'ETH', networkList: [{ network: 'ETH', name: 'Ethereum (ERC20)', withdrawEnable: true, withdrawFee: '0.0008', withdrawMin: '0.0016', withdrawMax: '10000', withdrawIntegerMultiple: '0.00000001', addressRegex: '^(0x)[0-9A-Fa-f]{40}$', memoRegex: '', sameAddress: false }] }]);
             return reply(m.args.endpoint === 'allOrders' ? [{ orderId: 7, side: 'BUY', status: 'FILLED', price: '0', origQty: '0.2', time: 1790000000000 }] : { rows: [] });
           case 'cancelAll': case 'placeOco': case 'ethStake': case 'ethRedeem': return reply({});
           case 'placeOrder': return reply({ orderId: 42, status: 'FILLED', executedQty: '0.1735', cummulativeQuoteQty: '391.80' });
@@ -452,7 +453,7 @@ test('preset buy and sell buttons: check, then native confirm; endpoint buttons 
   await page.fill('#api-secret', 's'.repeat(64));
   await page.click('button:has-text("Save and connect")');
   await page.waitForSelector('button.qbuy:has-text("₱10,000")');
-  const calls = () => page.evaluate(() => window.__bridgeCalls.filter((m) => ['testOrder','placeOrder','read','cancelAll','placeOco','ethStake','ethRedeem'].includes(m.op)));
+  const calls = () => page.evaluate(() => window.__bridgeCalls.filter((m) => ['testOrder','placeOrder','read','cancelAll','placeOco','ethStake','ethRedeem'].includes(m.op) && m.args?.endpoint !== 'withdrawAddresses'));
   assert.equal((await calls()).length, 0);
   assert.ok(await page.isDisabled('button.qbuy:has-text("₱10,000")'));
   await page.click('.tab:has-text("ETH")');
@@ -499,6 +500,11 @@ test('withdrawal: checked against network rules, sent only on the button, with t
   assert.deepEqual(await page.$$eval('#w-net [role=radio]', (os) => os.map((o) => o.dataset.network)), ['ETH']);
   assert.equal(await page.$('#w-net input'), null);
   await page.waitForSelector('#w-net');
+  // saved addresses come from Binance's address book, only for networks this coin supports
+  await page.waitForSelector('[data-testid=saved-addresses] .netrow');
+  assert.equal(await page.$$eval('[data-testid=saved-addresses] .netrow', (r) => r.length), 1);
+  await page.click('[data-testid=saved-addresses] .netrow:has-text("Ledger")');
+  assert.equal(await page.inputValue('#w-addr'), '0x' + 'c'.repeat(40));
   await page.fill('#w-addr', '0x123');
   await page.fill('#w-amt', '0.1');
   assert.match(await page.textContent('.errors'), /not a valid Ethereum/);
