@@ -225,6 +225,13 @@ export class Controller {
     return r;
   }
 
+  /** Withdraw: native confirm with the full address, then Face ID / passcode. */
+  async withdraw(args: { coin: string; network: string; address: string; addressTag?: string; amount: string }) {
+    const r = await this.accountCall<{ id: string }>('withdraw', args);
+    void this.refreshAccount();
+    return r;
+  }
+
   /** Exchange-side validation without placing anything. */
   testOrder(params: Record<string, unknown>) {
     return this.accountCall('testOrder', params);

@@ -97,7 +97,9 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
           case 'myTrades': return reply([{ id: 1, price: '1600.00', qty: '0.1', quoteQty: '160', isBuyer: true, time: 1790000000000, commission: '0.0001', commissionAsset: 'ETH' }]);
           case 'restrictions': return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
           case 'testOrder': return reply({});
-          case 'read': return reply(m.args.endpoint === 'allOrders' ? [{ orderId: 7, side: 'BUY', status: 'FILLED', price: '0', origQty: '0.2', time: 1790000000000 }] : { rows: [] });
+          case 'withdraw': return reply({ id: 'w-123' });
+          case 'read': if (m.args.endpoint === 'coinConfig') return reply([{ coin: 'ETH', networkList: [{ network: 'ETH', name: 'Ethereum (ERC20)', withdrawEnable: true, withdrawFee: '0.0008', withdrawMin: '0.0016', withdrawMax: '10000', withdrawIntegerMultiple: '0.00000001', addressRegex: '^(0x)[0-9A-Fa-f]{40}$', memoRegex: '', sameAddress: false }] }]);
+            return reply(m.args.endpoint === 'allOrders' ? [{ orderId: 7, side: 'BUY', status: 'FILLED', price: '0', origQty: '0.2', time: 1790000000000 }] : { rows: [] });
           case 'cancelAll': case 'placeOco': case 'ethStake': case 'ethRedeem': return reply({});
           case 'placeOrder': return reply({ orderId: 42, status: 'FILLED', executedQty: '0.1735', cummulativeQuoteQty: '391.80' });
           default: return Promise.reject(new Error('unknown op'));
@@ -477,5 +479,30 @@ test('preset buy and sell buttons: check, then native confirm; endpoint buttons 
   const ops = (await calls()).map((m) => m.op);
   assert.equal(ops.filter((o) => o === 'placeOrder').length, 2);
   assert.ok(ops.includes('read'));
+  await ctx.close();
+});
+
+test('withdrawal: checked against network rules, sent only on the button, with the exact fields', async () => {
+  const { ctx, page } = await open({ bridge: true });
+  await page.click('.tab:has-text("Account")');
+  await page.fill('#api-key', 'k'.repeat(64));
+  await page.fill('#api-secret', 's'.repeat(64));
+  await page.click('button:has-text("Save and connect")');
+  await page.waitForSelector('#w-coin');
+  await page.selectOption('#w-coin', 'ETH');
+  await page.waitForSelector('#w-net');
+  await page.fill('#w-addr', '0x123');
+  await page.fill('#w-amt', '0.1');
+  assert.match(await page.textContent('.errors'), /not a valid Ethereum/);
+  assert.ok(await page.isDisabled('button:has-text("Withdraw…")'));
+  await page.fill('#w-addr', '0x' + 'b'.repeat(40));
+  await page.fill('#w-amt', '0.5');
+  assert.match(await page.textContent('.errors'), /You have 0.3 free/);
+  await page.fill('#w-amt', '0.1');
+  const sent = () => page.evaluate(() => window.__bridgeCalls.filter((m) => m.op === 'withdraw'));
+  assert.equal((await sent()).length, 0);
+  await page.click('button:has-text("Withdraw…")');
+  await page.waitForSelector('text=Withdrawal submitted');
+  assert.deepEqual((await sent()).map((m) => m.args), [{ coin: 'ETH', network: 'ETH', address: '0x' + 'b'.repeat(40), amount: '0.10000000' }]);
   await ctx.close();
 });

@@ -39,3 +39,18 @@ final class ReadEndpointTests: XCTestCase {
         XCTAssertFalse(ReadEndpoint.all.values.contains { $0.path.contains("withdraw/apply") })
     }
 }
+
+final class WithdrawRequestTests: XCTestCase {
+    func testValidation() throws {
+        let w = try WithdrawRequest(["coin": "ETH", "network": "ETH", "address": "0x1111111111111111111111111111111111111111", "amount": "0.05"])
+        XCTAssertEqual(encodeQuery(w.params), "coin=ETH&network=ETH&address=0x1111111111111111111111111111111111111111&amount=0.05&walletType=0")
+        XCTAssertTrue(w.summary.contains("cannot be undone"))
+        let bad: [[String: Any]] = [
+            ["coin": "ETH", "network": "ETH", "address": "0x1&amount=99", "amount": "1"],
+            ["coin": "ETH", "network": "", "address": "0x1111111111111111111111111111111111111111", "amount": "1"],
+            ["coin": "ETH", "network": "ETH", "address": "0x1111111111111111111111111111111111111111", "amount": "0"],
+            ["coin": "ETH", "network": "ETH", "address": "0x1111111111111111111111111111111111111111", "amount": "1", "addressTag": "a b"],
+        ]
+        for b in bad { XCTAssertThrowsError(try WithdrawRequest(b), "\(b)") }
+    }
+}

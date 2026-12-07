@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 import UIKit
 import WebKit
@@ -216,6 +217,13 @@ final class BinanceBridge: NSObject, WKScriptMessageHandlerWithReply {
                 ("aboveType", "LIMIT_MAKER"), ("abovePrice", take),
                 ("belowType", "STOP_LOSS_LIMIT"), ("belowStopPrice", stop), ("belowPrice", limit), ("belowTimeInForce", "GTC"),
             ])
+        case "withdraw":
+            let w = try WithdrawRequest(args)
+            guard try await confirm(title: "Withdraw \(w.amount) \(w.coin)?", message: w.summary, action: "Withdraw") else {
+                throw BridgeError.message("Withdrawal cancelled. Nothing was sent.")
+            }
+            try await authenticate("Approve withdrawing \(w.amount) \(w.coin)")
+            return try await signed("POST", "/sapi/v1/capital/withdraw/apply", w.params)
         case "ethStake", "ethRedeem":
             let amount = try validDecimal(args["amount"], "amount")
             let stake = op == "ethStake"
@@ -242,6 +250,20 @@ final class BinanceBridge: NSObject, WKScriptMessageHandlerWithReply {
             return try await signed("DELETE", "/api/v3/order", [("symbol", check.symbol), ("orderId", String(id))])
         default:
             throw BridgeError.message("Unknown operation.")
+        }
+    }
+
+    /// Face ID / Touch ID / passcode, required for every withdrawal.
+    private func authenticate(_ reason: String) async throws {
+        let ctx = LAContext()
+        var err: NSError?
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
+            throw BridgeError.message("Set a passcode on this iPhone to allow withdrawals.")
+        }
+        do {
+            _ = try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+        } catch {
+            throw BridgeError.message("Not approved. Nothing was sent.")
         }
     }
 
@@ -335,6 +357,7 @@ struct ReadEndpoint {
         "ethStakingHistory": ReadEndpoint(method: "GET", path: "/sapi/v1/eth-staking/eth/history/stakingHistory", allowed: ["size": "limit"]),
         "ethRewards": ReadEndpoint(method: "GET", path: "/sapi/v1/eth-staking/eth/history/rewardsHistory", allowed: ["size": "limit"]),
         "wbethRate": ReadEndpoint(method: "GET", path: "/sapi/v1/eth-staking/eth/history/rateHistory", allowed: ["size": "limit"]),
+        "coinConfig": ReadEndpoint(method: "GET", path: "/sapi/v1/capital/config/getall", allowed: [:]),
         "dustAssets": ReadEndpoint(method: "POST", path: "/sapi/v1/asset/dust-btc", allowed: [:]),
         "convertHistory": ReadEndpoint(method: "GET", path: "/sapi/v1/convert/tradeFlow", allowed: [:]),
     ]
@@ -358,5 +381,43 @@ struct ReadEndpoint {
             out += [("startTime", String(now - 29 * 86_400_000)), ("endTime", String(now))]
         }
         return out
+    }
+}
+
+/// A validated withdrawal. Only these fields can reach Binance.
+struct WithdrawRequest: Equatable {
+    let coin: String
+    let network: String
+    let address: String
+    let addressTag: String?
+    let amount: String
+
+    init(_ a: [String: Any]) throws {
+        func m(_ v: Any?, _ re: String) -> String? {
+            guard let s = v as? String, s.range(of: re, options: .regularExpression) != nil else { return nil }
+            return s
+        }
+        guard let coin = m(a["coin"], "^[A-Z0-9]{2,12}$") else { throw BridgeError.message("Invalid coin.") }
+        guard let network = m(a["network"], "^[A-Z0-9_]{2,20}$") else { throw BridgeError.message("Choose a network.") }
+        guard let address = m(a["address"], "^[A-Za-z0-9:_.-]{10,128}$") else { throw BridgeError.message("Invalid address.") }
+        guard let amount = m(a["amount"], "^[0-9]{1,16}(\\.[0-9]{1,16})?$"), (Double(amount) ?? 0) > 0 else { throw BridgeError.message("Invalid amount.") }
+        let tagRaw = (a["addressTag"] as? String) ?? ""
+        if !tagRaw.isEmpty, m(tagRaw, "^[A-Za-z0-9]{1,64}$") == nil { throw BridgeError.message("Invalid memo / tag.") }
+        self.coin = coin
+        self.network = network
+        self.address = address
+        addressTag = tagRaw.isEmpty ? nil : tagRaw
+        self.amount = amount
+    }
+
+    var params: [(String, String)] {
+        var p = [("coin", coin), ("network", network), ("address", address), ("amount", amount)]
+        if let addressTag { p.append(("addressTag", addressTag)) }
+        p.append(("walletType", "0"))
+        return p
+    }
+
+    var summary: String {
+        "Send \(amount) \(coin) on the \(network) network to:\n\n\(address)\(addressTag.map { "\nMemo/tag: \($0)" } ?? "")\n\nCheck every character. Sending to a wrong address or network loses the funds. This cannot be undone."
     }
 }

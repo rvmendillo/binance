@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toRows } from '../src/ui/account.tsx';
-import { buildOrder, floorToStep, getBridge, keyWarnings, parseAccount, parseRules, suggestOrder } from '../src/data/account.ts';
+import { checkWithdraw, parseNetworks, buildOrder, floorToStep, getBridge, keyWarnings, parseAccount, parseRules, suggestOrder } from '../src/data/account.ts';
 
 // shape of Binance /api/v3/exchangeInfo?symbol=ETHUSDT (filters trimmed to the ones used)
 const info = {
@@ -85,7 +85,8 @@ describe('account parsing and key safety', () => {
     expect(a).toEqual({ canTrade: true, balances: [{ asset: 'ETH', free: 0.5, locked: 0 }] });
   });
   it('warns about withdrawal permission and missing IP restriction', () => {
-    expect(keyWarnings({ enableWithdrawals: true, ipRestrict: false }).length).toBe(2);
+    expect(keyWarnings({ enableWithdrawals: true, ipRestrict: false })).toEqual([expect.stringMatching(/withdraw funds from any IP/)]);
+    expect(keyWarnings({ enableWithdrawals: true, ipRestrict: true, enableSpotAndMarginTrading: true })).toEqual([]);
     expect(keyWarnings({ enableWithdrawals: false, ipRestrict: true, enableSpotAndMarginTrading: true })).toEqual([]);
   });
   it('the bridge exists only inside the iPhone app', async () => {
@@ -130,5 +131,36 @@ describe('trade buttons unlock only when all analysis converges', () => {
     expect(convergence({ ...fear, action: 'HOLD' }).sell).toBe(false); // never sell into panic
     expect(convergence({ ...fear, action: 'SELL' }).sell).toBe(true); // unless your target says so
     expect(convergence(fear).sell).toBe(false);
+  });
+});
+
+describe('withdrawals', () => {
+  // shape of /sapi/v1/capital/config/getall (one coin, trimmed)
+  const config = [{ coin: 'ETH', networkList: [
+    { network: 'ETH', name: 'Ethereum (ERC20)', withdrawEnable: true, withdrawFee: '0.0008', withdrawMin: '0.0016', withdrawMax: '10000', withdrawIntegerMultiple: '0.00000001', addressRegex: '^(0x)[0-9A-Fa-f]{40}$', memoRegex: '', sameAddress: false },
+    { network: 'ARBITRUM', name: 'Arbitrum One', withdrawEnable: false, withdrawFee: '0.0001', withdrawMin: '0.0002', withdrawMax: '10000', withdrawIntegerMultiple: '0.00000001', addressRegex: '^(0x)[0-9A-Fa-f]{40}$', memoRegex: '', sameAddress: false },
+  ] }, { coin: 'XRP', networkList: [{ network: 'XRP', name: 'Ripple', withdrawEnable: true, withdrawFee: '0.2', withdrawMin: '1', withdrawMax: '0', withdrawIntegerMultiple: '0.000001', addressRegex: '^r[1-9A-HJ-NP-Za-km-z]{25,34}$', memoRegex: '^((?!0)[0-9]{1,10})$', sameAddress: true }] }];
+  const eth = parseNetworks(config, 'ETH');
+  const addr = '0x' + 'a'.repeat(40);
+  it('reads networks, fees and limits', () => {
+    expect(eth.map((n) => n.network)).toEqual(['ETH', 'ARBITRUM']);
+    expect(eth[0]).toMatchObject({ withdrawFee: 0.0008, withdrawMin: 0.0016, withdrawEnable: true });
+    expect(parseNetworks(config, 'NOPE')).toEqual([]);
+  });
+  it('accepts a valid withdrawal and rounds the amount', () => {
+    expect(checkWithdraw({ address: addr, tag: '', amount: 0.123456789 }, eth[0], 1)).toEqual({ amount: '0.12345678', errors: [] });
+  });
+  it('rejects wrong addresses, paused networks, limits, balance and missing memo', () => {
+    const e = (w: { address: string; tag: string; amount: number }, n = eth[0], free = 1) => checkWithdraw(w, n, free).errors.join(' ');
+    expect(e({ address: '0x123', tag: '', amount: 0.1 })).toMatch(/not a valid Ethereum/);
+    expect(e({ address: 'rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY', tag: '', amount: 0.1 })).toMatch(/not a valid/);
+    expect(e({ address: addr, tag: '', amount: 0.1 }, eth[1])).toMatch(/paused/);
+    expect(e({ address: addr, tag: '', amount: 0.001 })).toMatch(/Minimum is 0.0016/);
+    expect(e({ address: addr, tag: '', amount: 2 })).toMatch(/You have 1 free/);
+    expect(e({ address: addr, tag: '', amount: 0 })).toMatch(/Enter an amount/);
+    const xrp = parseNetworks(config, 'XRP')[0];
+    expect(e({ address: 'rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY', tag: '', amount: 5 }, xrp, 10)).toMatch(/memo/);
+    expect(checkWithdraw({ address: 'rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY', tag: '12345', amount: 5 }, xrp, 10).errors).toEqual([]);
+    expect(checkWithdraw({ address: addr, tag: '', amount: 1 }, undefined, 1).errors).toEqual(['Choose a network.']);
   });
 });

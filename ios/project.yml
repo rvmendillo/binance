@@ -35,6 +35,7 @@ targets:
           - UIInterfaceOrientationPortrait
         UIStatusBarStyle: UIStatusBarStyleDefault
         ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: Approve withdrawals from your Binance account.
         LSRequiresIPhoneOS: true
     settings:
       base:

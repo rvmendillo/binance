@@ -97,7 +97,7 @@ The same app also runs in any browser: `npm run build` produces a single `dist/i
 The **Account** tab connects your own API key: balances (in pesos), open orders with cancel, recent ETH trades, and warnings if the key can withdraw or has no IP restriction.
 
 - **No automatic trading.** When a decision turns BUY or SELL (also live, as candles close), the app shows a suggestion with a suggested size. You review it in an order ticket, run **Check with Binance** (a test order, nothing placed), then **Place order**. The iPhone then shows its own confirmation dialog; only tapping Buy/Sell there sends the order.
-- The secret key is kept in the iOS Keychain on that iPhone only. The web page never sees it; native code signs each request. Use a **new** key with reading and spot trading on, **withdrawals off**, ideally restricted to your IP.
+- The secret key is kept in the iOS Keychain on that iPhone only. The web page never sees it; native code signs each request. Use a **new** key with reading and spot trading on. Turn on withdrawals only if you withdraw from the app, and then restrict the key to your IP (Binance requires this for withdrawals). Each withdrawal is checked against Binance's address rules for the network, then needs the iPhone confirmation (full address shown) and Face ID or your passcode.
 - Stops and targets are not placed for you.
 
 ## About your Binance API keys

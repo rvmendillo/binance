@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { buildOrder, convergence, floorToStep, suggestOrder, type Convergence, type OrderParams, type Suggestion, type SymbolRules } from '../data/account.ts';
+import { buildOrder, checkWithdraw, convergence, floorToStep, parseNetworks, suggestOrder, type WithdrawNetwork, type Convergence, type OrderParams, type Suggestion, type SymbolRules } from '../data/account.ts';
 import { MODES } from '../engine/presets.ts';
 import type { ModeView } from '../worker/viewModel.ts';
 import { Segmented } from './components.tsx';
@@ -261,7 +261,7 @@ export function AccountScreen(props: { c: Controller }) {
             }}
           >
             <div class="note">
-              Create a new key in Binance (API Management) with reading and spot trading on, withdrawals off. Do not reuse the key you pasted in chat. The key is saved in this
+              Create a new key in Binance (API Management) with reading and spot trading on. Turn on withdrawals only if you will withdraw from the app, and then restrict the key to your IP. Do not reuse the key you pasted in chat. The key is saved in this
               iPhone's Keychain only and never leaves the device except to sign requests to Binance.
             </div>
             <div class="field">
@@ -354,6 +354,7 @@ export function AccountScreen(props: { c: Controller }) {
             )}
           </section>
           <AccountActions c={c} />
+          <WithdrawCard c={c} />
           <EndpointExplorer c={c} />
           <div class="row wrap">
             <button class="btn" type="button" onClick={() => c.openTicket({ symbol: 'ETHUSDT', side: 'BUY', type: 'MARKET', amount: 0, why: 'Manual order.' })}>
@@ -537,7 +538,7 @@ export function EndpointExplorer(props: { c: Controller }) {
           )}
         </div>
       )}
-      <div class="tiny faint" style={{ marginTop: '8px' }}>Read-only. Withdrawals are not available in this app.</div>
+      <div class="tiny faint" style={{ marginTop: '8px' }}>Read-only.</div>
     </section>
   );
 }
@@ -621,6 +622,122 @@ export function AccountActions(props: { c: Controller }) {
           Cancel all ETH orders…
         </button>
         {msg && <div class={`banner ${msg.kind}`}>{msg.text}</div>}
+      </div>
+    </section>
+  );
+}
+
+/** Withdraw to an external address. Binance's network rules are checked here; the
+ * iPhone then shows the full address and asks for Face ID / passcode. */
+export function WithdrawCard(props: { c: Controller }) {
+  const { c } = props;
+  const assets = c.account.info?.balances.filter((b) => b.free > 0).map((b) => b.asset) ?? [];
+  const [coin, setCoin] = useState('');
+  const [nets, setNets] = useState<WithdrawNetwork[]>([]);
+  const [net, setNet] = useState('');
+  const [address, setAddress] = useState('');
+  const [tag, setTag] = useState('');
+  const [amount, setAmount] = useState('');
+  const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const free = c.account.info?.balances.find((b) => b.asset === coin)?.free ?? 0;
+  const n = nets.find((x) => x.network === net);
+  const chk = checkWithdraw({ address, tag, amount: Number(amount) }, n, free);
+  const pickCoin = async (x: string) => {
+    setCoin(x);
+    setNet('');
+    setNets([]);
+    setMsg(null);
+    if (!x) return;
+    try {
+      const list = parseNetworks(await c.readEndpoint('coinConfig'), x);
+      setNets(list);
+      const def = list.find((l) => l.withdrawEnable);
+      setNet(def?.network ?? '');
+    } catch (e) {
+      setMsg({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  const send = async () => {
+    if (!chk.amount || !n) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await c.withdraw({ coin, network: n.network, address: address.trim(), amount: chk.amount, ...(n.sameAddress && tag.trim() ? { addressTag: tag.trim() } : {}) });
+      setMsg({ kind: 'info', text: `Withdrawal submitted (id ${r.id}). Track it under Withdrawal history.` });
+      setAmount('');
+    } catch (e) {
+      setMsg({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
+    }
+    setBusy(false);
+  };
+  return (
+    <section class="card">
+      <h2>Withdraw</h2>
+      <div class="form">
+        <div class="banner error">Withdrawals cannot be undone. A wrong address, network or missing memo loses the funds.</div>
+        <div class="field">
+          <label for="w-coin">Coin</label>
+          <select id="w-coin" value={coin} onChange={(e) => void pickCoin((e.target as HTMLSelectElement).value)}>
+            <option value="">Choose…</option>
+            {assets.map((a) => (
+              <option value={a}>{a}</option>
+            ))}
+          </select>
+        </div>
+        {nets.length > 0 && (
+          <div class="field">
+            <label for="w-net">Network</label>
+            <select id="w-net" value={net} onChange={(e) => setNet((e.target as HTMLSelectElement).value)}>
+              {nets.map((x) => (
+                <option value={x.network} disabled={!x.withdrawEnable}>
+                  {x.name} ({x.network}){x.withdrawEnable ? ` · fee ${x.withdrawFee}` : ' · paused'}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {coin && (
+          <>
+            <div class="field">
+              <label for="w-addr">Address</label>
+              <input id="w-addr" type="text" autoComplete="off" autoCapitalize="off" spellcheck={false} value={address} onInput={(e) => setAddress((e.target as HTMLInputElement).value)} />
+            </div>
+            {n?.sameAddress && (
+              <div class="field">
+                <label for="w-tag">Memo / tag (required)</label>
+                <input id="w-tag" type="text" autoComplete="off" value={tag} onInput={(e) => setTag((e.target as HTMLInputElement).value)} />
+              </div>
+            )}
+            <div class="field">
+              <label for="w-amt">Amount ({coin})</label>
+              <div class="row">
+                <input id="w-amt" type="text" inputMode="decimal" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} />
+                <button class="btn" type="button" onClick={() => setAmount(String(free))}>
+                  Max
+                </button>
+              </div>
+              <div class="hint">
+                Free {fmtQty(free)} {coin}
+                {n ? ` · minimum ${n.withdrawMin} · network fee ${n.withdrawFee} · you receive about ${fmtQty(Math.max(0, Number(chk.amount ?? 0) - n.withdrawFee))}` : ''}
+              </div>
+            </div>
+            {address && amount && chk.errors.length > 0 && (
+              <ul class="errors">
+                {chk.errors.map((e) => (
+                  <li>{e}</li>
+                ))}
+              </ul>
+            )}
+            <button class="btn primary" type="button" disabled={busy || !chk.amount} onClick={() => void send()}>
+              Withdraw…
+            </button>
+          </>
+        )}
+        {msg && <div class={`banner ${msg.kind}`}>{msg.text}</div>}
+        <div class="tiny faint">
+          Needs a key with withdrawals enabled and restricted to your IP. You confirm the full address on the iPhone, then approve with Face ID or your passcode.
+        </div>
       </div>
     </section>
   );

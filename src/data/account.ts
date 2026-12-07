@@ -58,8 +58,8 @@ export interface Restrictions {
 /** Plain-language warnings about the key's permissions. */
 export function keyWarnings(r: Restrictions): string[] {
   const w: string[] = [];
-  if (r.enableWithdrawals) w.push('This key can withdraw funds. Turn withdrawals off for this key in Binance API Management.');
-  if (!r.ipRestrict) w.push('This key works from any IP address. Restricting it to trusted IPs is safer.');
+  if (r.enableWithdrawals && !r.ipRestrict) w.push('This key can withdraw funds from any IP address. Restrict it to your own IP in Binance API Management.');
+  else if (!r.ipRestrict) w.push('This key works from any IP address. Restricting it to trusted IPs is safer.');
   if (r.enableSpotAndMarginTrading === false) w.push('Spot trading is off for this key, so orders will be rejected. Balances and history still work.');
   return w;
 }
@@ -257,4 +257,60 @@ export function convergence(x: ConvergenceInput, minAgree = 0.8, minScore = 0.2)
   ]);
   const sell = x.action === 'SELL' || s.length === 0;
   return { buy: b.length === 0, sell, buyWhy: b.join('; '), sellWhy: sell ? '' : s.join('; ') };
+}
+
+/** One network a coin can be withdrawn on (from /sapi/v1/capital/config/getall). */
+export interface WithdrawNetwork {
+  network: string;
+  name: string;
+  withdrawEnable: boolean;
+  withdrawFee: number;
+  withdrawMin: number;
+  withdrawMax: number;
+  withdrawIntegerMultiple: string;
+  addressRegex: string;
+  memoRegex: string;
+  sameAddress: boolean;
+}
+
+export function parseNetworks(config: unknown, coin: string): WithdrawNetwork[] {
+  const c = (Array.isArray(config) ? config : []).find((x: { coin?: string }) => x.coin === coin) as { networkList?: Record<string, unknown>[] } | undefined;
+  return (c?.networkList ?? []).map((n) => ({
+    network: String(n.network),
+    name: String(n.name ?? n.network),
+    withdrawEnable: Boolean(n.withdrawEnable),
+    withdrawFee: Number(n.withdrawFee),
+    withdrawMin: Number(n.withdrawMin),
+    withdrawMax: Number(n.withdrawMax),
+    withdrawIntegerMultiple: String(n.withdrawIntegerMultiple ?? '0.00000001'),
+    addressRegex: String(n.addressRegex ?? ''),
+    memoRegex: String(n.memoRegex ?? ''),
+    sameAddress: Boolean(n.sameAddress),
+  }));
+}
+
+/** Check a withdrawal against Binance's own rules for the network. */
+export function checkWithdraw(w: { address: string; tag: string; amount: number }, n: WithdrawNetwork | undefined, free: number): { amount?: string; errors: string[] } {
+  const errors: string[] = [];
+  if (!n) return { errors: ['Choose a network.'] };
+  if (!n.withdrawEnable) errors.push(`Binance has paused withdrawals on ${n.name}.`);
+  const addr = w.address.trim();
+  let ok = false;
+  try {
+    ok = n.addressRegex ? new RegExp(n.addressRegex).test(addr) : /^[A-Za-z0-9:_.-]{10,128}$/.test(addr);
+  } catch {
+    ok = false;
+  }
+  if (!ok) errors.push(`This is not a valid ${n.name} address.`);
+  if (n.sameAddress && !w.tag.trim()) errors.push('This network needs a memo / tag. Sending without it can lose the funds.');
+  const amount = floorToStep(w.amount, n.withdrawIntegerMultiple && Number(n.withdrawIntegerMultiple) > 0 ? n.withdrawIntegerMultiple : '0.00000001');
+  const a = Number(amount);
+  if (!(a > 0)) errors.push('Enter an amount.');
+  else {
+    if (a < n.withdrawMin) errors.push(`Minimum is ${n.withdrawMin}.`);
+    if (n.withdrawMax > 0 && a > n.withdrawMax) errors.push(`Maximum is ${n.withdrawMax}.`);
+    if (a > free + 1e-12) errors.push(`You have ${free} free.`);
+    if (a <= n.withdrawFee) errors.push(`The network fee (${n.withdrawFee}) is larger than the amount.`);
+  }
+  return errors.length ? { errors } : { amount, errors };
 }
