@@ -92,7 +92,7 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
           case 'status': return reply({ connected: st.connected, apiKey: st.connected ? 'abcd…wxyz' : '' });
           case 'saveKeys': st.connected = true; return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
           case 'clearKeys': st.connected = false; return reply({ connected: false });
-          case 'account': return reply({ canTrade: true, balances: [{ asset: 'USDT', free: '1000.00', locked: '0' }, { asset: 'ETH', free: '0.30000000', locked: '0' }, { asset: 'LDBNB', free: '1.5', locked: '0' }] });
+          case 'account': return reply({ canTrade: true, balances: [{ asset: 'USDT', free: '1000.00', locked: '0' }, { asset: 'ETH', free: '0.30000000', locked: '0' }, { asset: 'LDBNB', free: '1.5', locked: '0' }, { asset: 'WBETH', free: '0.2', locked: '0' }] });
           case 'openOrders': return reply([]);
           case 'myTrades': return reply([{ id: 1, price: '1600.00', qty: '0.1', quoteQty: '160', isBuyer: true, time: 1790000000000, commission: '0.0001', commissionAsset: 'ETH' }]);
           case 'restrictions': return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
@@ -123,6 +123,8 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
     }
     if (url.includes('/api/v3/time')) return route.fulfill({ json: { serverTime: await route.request().frame().page().evaluate(() => Date.now()) }, headers: { 'access-control-allow-origin': '*' } });
     if (url.includes('/klines')) return route.fulfill({ json: klines(url), headers: { 'access-control-allow-origin': '*' } });
+    if (url.includes('/ticker/price')) return route.fulfill({ json: { symbol: 'WBETHETH', price: '1.11' }, headers: { 'access-control-allow-origin': '*' } });
+    if (url.includes('/exchangeInfo') && url.includes('WBETH')) { const sym = new URL(url).searchParams.get('symbol'); return route.fulfill({ json: { symbols: [{ symbol: sym, baseAsset: 'WBETH', quoteAsset: sym.slice(5), filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.00001000' }, { filterType: 'LOT_SIZE', minQty: '0.00010000', stepSize: '0.00010000' }, { filterType: 'NOTIONAL', minNotional: '0.00100000' }] }] }, headers: { 'access-control-allow-origin': '*' } }); }
     if (url.includes('/exchangeInfo')) return route.fulfill({ json: { symbols: [{ symbol: 'ETHUSDT', baseAsset: 'ETH', quoteAsset: 'USDT', filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01000000' }, { filterType: 'LOT_SIZE', minQty: '0.00010000', stepSize: '0.00010000' }, { filterType: 'NOTIONAL', minNotional: '5.00000000' }] }] }, headers: { 'access-control-allow-origin': '*' } });
     if (url.includes('/ticker/24hr')) {
       const syms = JSON.parse(new URL(url).searchParams.get('symbols'));
@@ -491,7 +493,7 @@ test('withdrawal: checked against network rules, sent only on the button, with t
   await page.click('button:has-text("Save and connect")');
   await page.waitForSelector('#w-coin');
   // Simple Earn positions (LDBNB) are not offered for withdrawal
-  assert.deepEqual(await page.$$eval('#w-coin option', (os) => os.map((o) => o.value)), ['', 'USDT', 'ETH']);
+  assert.deepEqual(await page.$$eval('#w-coin option', (os) => os.map((o) => o.value)), ['', 'USDT', 'ETH', 'WBETH']);
   assert.match(await page.textContent('main'), /BNB in Simple Earn can't be withdrawn directly/);
   assert.match(await page.textContent('main'), /BNB \(Simple Earn\)/);
   // network and memo fields are visible from the start
@@ -522,5 +524,20 @@ test('withdrawal: checked against network rules, sent only on the button, with t
   await page.click('button:has-text("Withdraw…")');
   await page.waitForSelector('text=Withdrawal submitted');
   assert.deepEqual((await sent()).map((m) => m.args), [{ coin: 'ETH', network: 'ETH', address: '0x' + 'b'.repeat(40), amount: '0.10000000' }]);
+  await ctx.close();
+});
+
+test('WBETH sells instantly on the spot pair after a test order', async () => {
+  const { ctx, page } = await open({ bridge: true });
+  await page.click('.tab:has-text("Account")');
+  await page.fill('#api-key', 'k'.repeat(64));
+  await page.fill('#api-secret', 's'.repeat(64));
+  await page.click('button:has-text("Save and connect")');
+  await page.waitForSelector('[data-testid=wbeth-eth]:not([disabled])');
+  await page.click('[data-testid=wbeth-eth]');
+  await page.waitForSelector('text=WBETH sold for ETH');
+  const c = await page.evaluate(() => window.__bridgeCalls.filter((m) => m.op === 'testOrder' || m.op === 'placeOrder'));
+  assert.deepEqual(c.map((m) => m.op), ['testOrder', 'placeOrder']);
+  assert.deepEqual(c[1].args, { symbol: 'WBETHETH', side: 'SELL', type: 'MARKET', quantity: '0.2000' });
   await ctx.close();
 });

@@ -569,6 +569,16 @@ export function AccountActions(props: { c: Controller }) {
     }
     setBusy(false);
   };
+  /** Sell WBETH on the WBETHETH or WBETHUSDT spot pair: test order, then the iPhone confirm. */
+  const sellWbeth = async (symbol: 'WBETHETH' | 'WBETHUSDT') => {
+    const rules = await c.symbolRules(symbol);
+    const t = await c.market.client.getJson<{ price: string }>(`/api/v3/ticker/price?symbol=${symbol}`);
+    const qty = Number(stakeAmt) > 0 ? Number(stakeAmt) : freeOf('WBETH');
+    const built = buildOrder({ symbol, side: 'SELL', type: 'MARKET', amount: qty }, rules, Number(t.price), { base: freeOf('WBETH'), quote: 0 });
+    if (!built.params) throw new Error(built.errors.join(' '));
+    await c.testOrder({ ...built.params });
+    await c.placeOrder({ ...built.params });
+  };
   const oco = async () => {
     const rules = await c.symbolRules('ETHUSDT');
     const q = floorToStep(Number(qty) || freeOf('ETH'), rules.stepSize);
@@ -618,9 +628,18 @@ export function AccountActions(props: { c: Controller }) {
             Stake ETH…
           </button>
           <button class="btn" type="button" disabled={busy || !(Number(stakeAmt) > 0)} onClick={() => void act(() => c.confirmedAction('ethRedeem', { amount: stakeAmt }), 'Redeem requested.')}>
-            Redeem WBETH…
+            Redeem WBETH (slow)…
           </button>
         </div>
+        <div class="row wrap">
+          <button class="btn" data-testid="wbeth-eth" type="button" disabled={busy || freeOf('WBETH') <= 0} onClick={() => void act(() => sellWbeth('WBETHETH'), 'WBETH sold for ETH.')}>
+            Sell WBETH for ETH now…
+          </button>
+          <button class="btn" data-testid="wbeth-usdt" type="button" disabled={busy || freeOf('WBETH') <= 0} onClick={() => void act(() => sellWbeth('WBETHUSDT'), 'WBETH sold for USDT.')}>
+            Sell WBETH for USDT now…
+          </button>
+        </div>
+        <div class="hint">Instant market sale on Binance spot (amount above, or all free WBETH if empty) instead of the multi-day redeem. The price can be slightly below 1 WBETH's ETH value.</div>
         <div class="divider" />
         <button class="btn ghost" type="button" disabled={busy} onClick={() => void act(() => c.confirmedAction('cancelAll', { symbol: 'ETHUSDT' }), 'All ETH orders cancelled.')}>
           Cancel all ETH orders…
