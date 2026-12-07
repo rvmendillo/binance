@@ -641,13 +641,9 @@ export function WithdrawCard(props: { c: Controller }) {
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [netState, setNetState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
-  const [manualNet, setManualNet] = useState('');
   const free = c.account.info?.balances.find((b) => b.asset === coin)?.free ?? 0;
-  // if Binance's network list cannot load, a typed network code is allowed with generic checks
-  const manual: WithdrawNetwork | undefined = /^[A-Z0-9_]{2,20}$/.test(manualNet.trim().toUpperCase())
-    ? { network: manualNet.trim().toUpperCase(), name: manualNet.trim().toUpperCase(), withdrawEnable: true, withdrawFee: 0, withdrawMin: 0, withdrawMax: 0, withdrawIntegerMultiple: '0.00000001', addressRegex: '', memoRegex: '', sameAddress: false }
-    : undefined;
-  const n = netState === 'failed' ? manual : nets.find((x) => x.network === net);
+  // networks come only from Binance's own list; nothing can be typed in
+  const n = netState === 'ready' ? nets.find((x) => x.network === net) : undefined;
   const chk = checkWithdraw({ address, tag, amount: Number(amount) }, n, free);
   const pickCoin = async (x: string) => {
     setCoin(x);
@@ -667,7 +663,7 @@ export function WithdrawCard(props: { c: Controller }) {
       setNetState('ready');
     } catch (e) {
       setNetState('failed');
-      setMsg({ kind: 'error', text: `Could not load networks: ${e instanceof Error ? e.message : String(e)}. Type the network code instead.` });
+      setMsg({ kind: 'error', text: `Could not load Binance's network list: ${e instanceof Error ? e.message : String(e)}. Withdrawals stay blocked until it loads.` });
     }
   };
   const send = async () => {
@@ -699,19 +695,22 @@ export function WithdrawCard(props: { c: Controller }) {
         </div>
         <div class="field">
           <label for="w-net">Network</label>
-          {netState === 'failed' ? (
-            <input id="w-net" type="text" autoCapitalize="characters" placeholder="e.g. ETH, ARBITRUM, BSC" value={manualNet} onInput={(e) => setManualNet((e.target as HTMLInputElement).value)} />
-          ) : (
-            <select id="w-net" value={net} disabled={netState !== 'ready'} onChange={(e) => setNet((e.target as HTMLSelectElement).value)}>
-              {netState !== 'ready' && <option value="">{netState === 'loading' ? 'Loading networks…' : 'Choose a coin first'}</option>}
-              {nets.map((x) => (
-                <option value={x.network} disabled={!x.withdrawEnable}>
-                  {x.name} ({x.network}){x.withdrawEnable ? ` · fee ${x.withdrawFee}` : ' · paused'}
-                </option>
-              ))}
-            </select>
+          <select id="w-net" value={net} disabled={netState !== 'ready'} onChange={(e) => setNet((e.target as HTMLSelectElement).value)}>
+            {netState !== 'ready' && (
+              <option value="">{netState === 'loading' ? 'Loading Binance networks…' : netState === 'failed' ? 'Network list unavailable' : 'Choose a coin first'}</option>
+            )}
+            {nets.map((x) => (
+              <option value={x.network} disabled={!x.withdrawEnable}>
+                {x.name} ({x.network}){x.withdrawEnable ? ` · fee ${x.withdrawFee}` : ' · paused'}
+              </option>
+            ))}
+          </select>
+          {netState === 'failed' && (
+            <button class="btn" type="button" onClick={() => void pickCoin(coin)}>
+              Retry loading networks
+            </button>
           )}
-          <div class="hint">Must match the network your destination address is on.</div>
+          <div class="hint">Only Binance's networks for this coin can be chosen. Pick the one your destination address is on.</div>
         </div>
         <div class="field">
           <label for="w-addr">Address</label>

@@ -495,6 +495,9 @@ test('withdrawal: checked against network rules, sent only on the button, with t
   assert.ok(await page.isVisible('#w-addr'));
   await page.selectOption('#w-coin', 'ETH');
   await page.waitForFunction(() => document.querySelector('#w-net')?.value === 'ETH');
+  // network is a pick-list from Binance only
+  assert.equal(await page.evaluate(() => document.querySelector('#w-net').tagName), 'SELECT');
+  assert.deepEqual(await page.$$eval('#w-net option', (os) => os.map((o) => o.value)), ['ETH']);
   await page.waitForSelector('#w-net');
   await page.fill('#w-addr', '0x123');
   await page.fill('#w-amt', '0.1');
