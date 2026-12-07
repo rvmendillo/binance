@@ -695,16 +695,30 @@ export function WithdrawCard(props: { c: Controller }) {
         </div>
         <div class="field">
           <label for="w-net">Network</label>
-          <select id="w-net" value={net} disabled={netState !== 'ready'} onChange={(e) => setNet((e.target as HTMLSelectElement).value)}>
+          <div id="w-net" class="netlist" role="radiogroup" aria-label="Network">
             {netState !== 'ready' && (
-              <option value="">{netState === 'loading' ? 'Loading Binance networks…' : netState === 'failed' ? 'Network list unavailable' : 'Choose a coin first'}</option>
+              <div class="note">{netState === 'loading' ? 'Loading Binance networks…' : netState === 'failed' ? 'Network list unavailable.' : 'Choose a coin first.'}</div>
             )}
             {nets.map((x) => (
-              <option value={x.network} disabled={!x.withdrawEnable}>
-                {x.name} ({x.network}){x.withdrawEnable ? ` · fee ${x.withdrawFee}` : ' · paused'}
-              </option>
+              <button
+                type="button"
+                role="radio"
+                class="netrow"
+                data-network={x.network}
+                aria-checked={net === x.network}
+                disabled={!x.withdrawEnable}
+                onClick={() => setNet(x.network)}
+              >
+                <span class="netdot" aria-hidden="true" />
+                <span class="grow">
+                  <strong>{x.name}</strong> <span class="muted">({x.network})</span>
+                  <span class="tiny muted" style={{ display: 'block' }}>
+                    {x.withdrawEnable ? `Fee ${x.withdrawFee} · min ${x.withdrawMin}${x.sameAddress ? ' · needs memo' : ''}` : 'Withdrawals paused'}
+                  </span>
+                </span>
+              </button>
             ))}
-          </select>
+          </div>
           {netState === 'failed' && (
             <button class="btn" type="button" onClick={() => void pickCoin(coin)}>
               Retry loading networks

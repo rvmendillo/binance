@@ -301,3 +301,9 @@ button { cursor: pointer; }
 .qsell { background: var(--sell-soft); color: var(--sell); border-color: transparent; min-width: 76px; }
 .chipbtn { font-size: 12.5px; padding: 6px 10px; border-radius: 999px; }
 .chipbtn[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.netlist { display: grid; gap: 6px; }
+.netrow { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.netrow[aria-checked='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.netrow:disabled { opacity: 0.45; }
+.netdot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--faint); flex: none; }
+.netrow[aria-checked='true'] .netdot { border-color: var(--accent); background: radial-gradient(var(--accent) 45%, transparent 50%); }
