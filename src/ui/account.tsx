@@ -6,6 +6,9 @@ import { Segmented } from './components.tsx';
 import type { Controller } from './controller.ts';
 import { baseSymbol, fmtAgo, fmtDate, fmtMoney, fmtQty, fmtUsdt } from './format.ts';
 
+/** Simple Earn flexible positions show in Spot balances as LD + coin (LDBNB, LDUSDT). */
+export const isEarnAsset = (a: string) => /^LD[A-Z0-9]{2,}$/.test(a);
+
 /** Whether every algorithm and timeframe agree, for a view's latest candle. */
 export function gateFor(view: ModeView | undefined): Convergence {
   if (!view) return { buy: false, sell: false, buyWhy: 'analysis still loading', sellWhy: 'analysis still loading' };
@@ -224,8 +227,9 @@ export function AccountScreen(props: { c: Controller }) {
       </div>
     );
   }
-  const valueUsdt = (asset: string, qty: number) => (asset === 'USDT' ? qty : (c.tickers.get(`${asset}USDT`)?.price ?? Number.NaN) * qty);
-  const assets = a.info?.balances.map((b) => b.asset).filter((x) => x !== 'USDT') ?? [];
+  const coinOf = (asset: string) => (isEarnAsset(asset) ? asset.slice(2) : asset);
+  const valueUsdt = (asset: string, qty: number) => (coinOf(asset) === 'USDT' ? qty : (c.tickers.get(`${coinOf(asset)}USDT`)?.price ?? Number.NaN) * qty);
+  const assets = [...new Set(a.info?.balances.map((b) => coinOf(b.asset)).filter((x) => x !== 'USDT') ?? [])];
   return (
     <div class="stack">
       <TickerWatch c={c} symbols={assets.map((x) => `${x}USDT`)} />
@@ -291,7 +295,7 @@ export function AccountScreen(props: { c: Controller }) {
                 return (
                   <div class="item">
                     <div class="main">
-                      <div class="title">{b.asset}</div>
+                      <div class="title">{isEarnAsset(b.asset) ? `${b.asset.slice(2)} (Simple Earn)` : b.asset}</div>
                       <div class="sub">
                         {fmtQty(b.free)} free{b.locked ? ` · ${fmtQty(b.locked)} in orders` : ''}
                       </div>
@@ -631,7 +635,9 @@ export function AccountActions(props: { c: Controller }) {
  * iPhone then shows the full address and asks for Face ID / passcode. */
 export function WithdrawCard(props: { c: Controller }) {
   const { c } = props;
-  const assets = c.account.info?.balances.filter((b) => b.free > 0).map((b) => b.asset) ?? [];
+  // LD-prefixed balances (e.g. LDBNB) are Simple Earn positions, not withdrawable coins
+  const assets = c.account.info?.balances.filter((b) => b.free > 0 && !isEarnAsset(b.asset)).map((b) => b.asset) ?? [];
+  const earnHeld = c.account.info?.balances.filter((b) => b.free > 0 && isEarnAsset(b.asset)).map((b) => b.asset.slice(2)) ?? [];
   const [coin, setCoin] = useState('');
   const [nets, setNets] = useState<WithdrawNetwork[]>([]);
   const [net, setNet] = useState('');
@@ -698,6 +704,11 @@ export function WithdrawCard(props: { c: Controller }) {
       <h2>Withdraw</h2>
       <div class="form">
         <div class="banner error">Withdrawals cannot be undone. A wrong address, network or missing memo loses the funds.</div>
+        {earnHeld.length > 0 && (
+          <div class="note">
+            {earnHeld.join(', ')} in Simple Earn can't be withdrawn directly. Redeem it to your Spot wallet in Binance first, then it appears here.
+          </div>
+        )}
         <div class="field">
           <label for="w-coin">Coin</label>
           <select id="w-coin" value={coin} onChange={(e) => void pickCoin((e.target as HTMLSelectElement).value)}>

@@ -92,7 +92,7 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
           case 'status': return reply({ connected: st.connected, apiKey: st.connected ? 'abcd…wxyz' : '' });
           case 'saveKeys': st.connected = true; return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
           case 'clearKeys': st.connected = false; return reply({ connected: false });
-          case 'account': return reply({ canTrade: true, balances: [{ asset: 'USDT', free: '1000.00', locked: '0' }, { asset: 'ETH', free: '0.30000000', locked: '0' }] });
+          case 'account': return reply({ canTrade: true, balances: [{ asset: 'USDT', free: '1000.00', locked: '0' }, { asset: 'ETH', free: '0.30000000', locked: '0' }, { asset: 'LDBNB', free: '1.5', locked: '0' }] });
           case 'openOrders': return reply([]);
           case 'myTrades': return reply([{ id: 1, price: '1600.00', qty: '0.1', quoteQty: '160', isBuyer: true, time: 1790000000000, commission: '0.0001', commissionAsset: 'ETH' }]);
           case 'restrictions': return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
@@ -490,6 +490,10 @@ test('withdrawal: checked against network rules, sent only on the button, with t
   await page.fill('#api-secret', 's'.repeat(64));
   await page.click('button:has-text("Save and connect")');
   await page.waitForSelector('#w-coin');
+  // Simple Earn positions (LDBNB) are not offered for withdrawal
+  assert.deepEqual(await page.$$eval('#w-coin option', (os) => os.map((o) => o.value)), ['', 'USDT', 'ETH']);
+  assert.match(await page.textContent('main'), /BNB in Simple Earn can't be withdrawn directly/);
+  assert.match(await page.textContent('main'), /BNB \(Simple Earn\)/);
   // network and memo fields are visible from the start
   assert.ok(await page.isVisible('#w-net'));
   assert.ok(await page.isVisible('#w-tag'));
