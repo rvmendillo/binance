@@ -489,7 +489,12 @@ test('withdrawal: checked against network rules, sent only on the button, with t
   await page.fill('#api-secret', 's'.repeat(64));
   await page.click('button:has-text("Save and connect")');
   await page.waitForSelector('#w-coin');
+  // network and memo fields are visible from the start
+  assert.ok(await page.isVisible('#w-net'));
+  assert.ok(await page.isVisible('#w-tag'));
+  assert.ok(await page.isVisible('#w-addr'));
   await page.selectOption('#w-coin', 'ETH');
+  await page.waitForFunction(() => document.querySelector('#w-net')?.value === 'ETH');
   await page.waitForSelector('#w-net');
   await page.fill('#w-addr', '0x123');
   await page.fill('#w-amt', '0.1');

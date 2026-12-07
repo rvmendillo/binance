@@ -640,22 +640,34 @@ export function WithdrawCard(props: { c: Controller }) {
   const [amount, setAmount] = useState('');
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [netState, setNetState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  const [manualNet, setManualNet] = useState('');
   const free = c.account.info?.balances.find((b) => b.asset === coin)?.free ?? 0;
-  const n = nets.find((x) => x.network === net);
+  // if Binance's network list cannot load, a typed network code is allowed with generic checks
+  const manual: WithdrawNetwork | undefined = /^[A-Z0-9_]{2,20}$/.test(manualNet.trim().toUpperCase())
+    ? { network: manualNet.trim().toUpperCase(), name: manualNet.trim().toUpperCase(), withdrawEnable: true, withdrawFee: 0, withdrawMin: 0, withdrawMax: 0, withdrawIntegerMultiple: '0.00000001', addressRegex: '', memoRegex: '', sameAddress: false }
+    : undefined;
+  const n = netState === 'failed' ? manual : nets.find((x) => x.network === net);
   const chk = checkWithdraw({ address, tag, amount: Number(amount) }, n, free);
   const pickCoin = async (x: string) => {
     setCoin(x);
     setNet('');
     setNets([]);
     setMsg(null);
-    if (!x) return;
+    if (!x) {
+      setNetState('idle');
+      return;
+    }
+    setNetState('loading');
     try {
       const list = parseNetworks(await c.readEndpoint('coinConfig'), x);
+      if (!list.length) throw new Error(`Binance returned no withdrawal networks for ${x}.`);
       setNets(list);
-      const def = list.find((l) => l.withdrawEnable);
-      setNet(def?.network ?? '');
+      setNet(list.find((l) => l.withdrawEnable)?.network ?? '');
+      setNetState('ready');
     } catch (e) {
-      setMsg({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
+      setNetState('failed');
+      setMsg({ kind: 'error', text: `Could not load networks: ${e instanceof Error ? e.message : String(e)}. Type the network code instead.` });
     }
   };
   const send = async () => {
@@ -663,7 +675,7 @@ export function WithdrawCard(props: { c: Controller }) {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await c.withdraw({ coin, network: n.network, address: address.trim(), amount: chk.amount, ...(n.sameAddress && tag.trim() ? { addressTag: tag.trim() } : {}) });
+      const r = await c.withdraw({ coin, network: n.network, address: address.trim(), amount: chk.amount, ...(tag.trim() ? { addressTag: tag.trim() } : {}) });
       setMsg({ kind: 'info', text: `Withdrawal submitted (id ${r.id}). Track it under Withdrawal history.` });
       setAmount('');
     } catch (e) {
@@ -685,30 +697,32 @@ export function WithdrawCard(props: { c: Controller }) {
             ))}
           </select>
         </div>
-        {nets.length > 0 && (
-          <div class="field">
-            <label for="w-net">Network</label>
-            <select id="w-net" value={net} onChange={(e) => setNet((e.target as HTMLSelectElement).value)}>
+        <div class="field">
+          <label for="w-net">Network</label>
+          {netState === 'failed' ? (
+            <input id="w-net" type="text" autoCapitalize="characters" placeholder="e.g. ETH, ARBITRUM, BSC" value={manualNet} onInput={(e) => setManualNet((e.target as HTMLInputElement).value)} />
+          ) : (
+            <select id="w-net" value={net} disabled={netState !== 'ready'} onChange={(e) => setNet((e.target as HTMLSelectElement).value)}>
+              {netState !== 'ready' && <option value="">{netState === 'loading' ? 'Loading networks…' : 'Choose a coin first'}</option>}
               {nets.map((x) => (
                 <option value={x.network} disabled={!x.withdrawEnable}>
                   {x.name} ({x.network}){x.withdrawEnable ? ` · fee ${x.withdrawFee}` : ' · paused'}
                 </option>
               ))}
             </select>
-          </div>
-        )}
+          )}
+          <div class="hint">Must match the network your destination address is on.</div>
+        </div>
+        <div class="field">
+          <label for="w-addr">Address</label>
+          <input id="w-addr" type="text" autoComplete="off" autoCapitalize="off" spellcheck={false} value={address} onInput={(e) => setAddress((e.target as HTMLInputElement).value)} />
+        </div>
+        <div class="field">
+          <label for="w-tag">Memo / tag {n?.sameAddress ? '(required for this network)' : '(only if the destination gives you one)'}</label>
+          <input id="w-tag" type="text" autoComplete="off" autoCapitalize="off" value={tag} onInput={(e) => setTag((e.target as HTMLInputElement).value)} />
+        </div>
         {coin && (
           <>
-            <div class="field">
-              <label for="w-addr">Address</label>
-              <input id="w-addr" type="text" autoComplete="off" autoCapitalize="off" spellcheck={false} value={address} onInput={(e) => setAddress((e.target as HTMLInputElement).value)} />
-            </div>
-            {n?.sameAddress && (
-              <div class="field">
-                <label for="w-tag">Memo / tag (required)</label>
-                <input id="w-tag" type="text" autoComplete="off" value={tag} onInput={(e) => setTag((e.target as HTMLInputElement).value)} />
-              </div>
-            )}
             <div class="field">
               <label for="w-amt">Amount ({coin})</label>
               <div class="row">
