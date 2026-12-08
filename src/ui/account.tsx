@@ -655,7 +655,16 @@ export function AccountActions(props: { c: Controller }) {
 export function WithdrawCard(props: { c: Controller }) {
   const { c } = props;
   // LD-prefixed balances (e.g. LDBNB) are Simple Earn positions, not withdrawable coins
-  const assets = c.account.info?.balances.filter((b) => b.free > 0 && !isEarnAsset(b.asset)).map((b) => b.asset) ?? [];
+  const held = c.account.info?.balances.filter((b) => b.free > 0 && !isEarnAsset(b.asset)).map((b) => b.asset) ?? [];
+  // every coin Binance can withdraw, from its coin config (loaded once)
+  const [config, setConfig] = useState<unknown>(null);
+  useEffect(() => {
+    c.readEndpoint('coinConfig').then(setConfig, () => {});
+  }, []);
+  const allCoins = Array.isArray(config)
+    ? (config as { coin?: string; withdrawAllEnable?: boolean }[]).filter((x) => x.coin && x.withdrawAllEnable !== false).map((x) => String(x.coin)).sort()
+    : [];
+  const others = allCoins.filter((x) => !held.includes(x));
   const earnHeld = c.account.info?.balances.filter((b) => b.free > 0 && isEarnAsset(b.asset)).map((b) => b.asset.slice(2)) ?? [];
   const [coin, setCoin] = useState('');
   const [nets, setNets] = useState<WithdrawNetwork[]>([]);
@@ -695,7 +704,7 @@ export function WithdrawCard(props: { c: Controller }) {
     }
     setNetState('loading');
     try {
-      const list = parseNetworks(await c.readEndpoint('coinConfig'), x);
+      const list = parseNetworks(config ?? (await c.readEndpoint('coinConfig')), x);
       if (!list.length) throw new Error(`Binance returned no withdrawal networks for ${x}.`);
       setNets(list);
       setNet(list.find((l) => l.withdrawEnable)?.network ?? '');
@@ -732,9 +741,20 @@ export function WithdrawCard(props: { c: Controller }) {
           <label for="w-coin">Coin</label>
           <select id="w-coin" value={coin} onChange={(e) => void pickCoin((e.target as HTMLSelectElement).value)}>
             <option value="">Choose…</option>
-            {assets.map((a) => (
-              <option value={a}>{a}</option>
-            ))}
+            {held.length > 0 && (
+              <optgroup label="You hold">
+                {held.map((a) => (
+                  <option value={a}>{a}</option>
+                ))}
+              </optgroup>
+            )}
+            {others.length > 0 && (
+              <optgroup label="All Binance coins">
+                {others.map((a) => (
+                  <option value={a}>{a}</option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
         <div class="field">
