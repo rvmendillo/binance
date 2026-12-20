@@ -178,6 +178,7 @@ export class Controller {
       this.emit();
       return;
     }
+    if (this.news.loading) return; // one load at a time; a late reply must not overwrite a newer one
     this.news = { ...this.news, loading: true, error: null };
     this.emit();
     const text = async (url: string) => (await this.bridge!.call<{ text: string }>('fetchText', { url })).text;
@@ -204,7 +205,8 @@ export class Controller {
       const horizons = readHorizons(headlines, now, moves, ethMoves);
       this.news = { loading: false, error: null, headlines, moves, result, horizons, combined: combineNews(horizons), updated: now };
     } catch (e) {
-      this.news = { ...this.news, loading: false, error: e instanceof Error ? e.message : String(e) };
+      // a failed refresh must not leave old news counting in the trade gate
+      this.news = { ...this.news, loading: false, error: e instanceof Error ? e.message : String(e), result: null, horizons: [], combined: null };
     }
     this.emit();
   }

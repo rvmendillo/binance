@@ -203,3 +203,11 @@ describe('convergence with world news', () => {
     expect(convergence({ ...bearish, news: -0.4 }).newsNote).toBeUndefined();
   });
 });
+
+describe('news gate edge', () => {
+  const bearish = { action: 'BUY' as const, D: -0.5, A: 0, B: 0.9, H: -0.3, votes: { bull: 1, bear: 5, neutral: 0 } };
+  it('exactly -0.10 is mixed, not bearish: buy stays locked', () => {
+    expect(convergence({ ...bearish, news: -0.1 }).buy).toBe(false);
+    expect(convergence({ ...bearish, news: -0.1001 }).buy).toBe(true);
+  });
+});

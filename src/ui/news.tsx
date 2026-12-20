@@ -15,9 +15,6 @@ export function NewsCard(props: { c: Controller }) {
   const n = c.news;
   useEffect(() => {
     if (!n.updated && !n.loading) void c.loadNews();
-    // headlines and prices move; refresh every 15 minutes while the app is open
-    const t = setInterval(() => void c.loadNews(), 15 * 60_000);
-    return () => clearInterval(t);
   }, []);
   const r = n.result;
   const top = [...n.headlines].filter((h) => h.score !== 0).slice(0, 8);
@@ -133,7 +130,7 @@ export function NewsCard(props: { c: Controller }) {
           </div>
           <div class="tiny faint">
             {n.headlines.length} headlines from Yahoo Finance, MarketWatch and Google News, scored with a market word list. Index prices from Yahoo Finance. News is not in backtests or projections (no free headline history). Updated{' '}
-            {fmtAgo(n.updated)}. Information only: it does not unlock or place trades.
+            {fmtAgo(n.updated)}. It never places a trade; it can only keep the trade buttons locked.
           </div>
         </div>
       )}

@@ -583,3 +583,18 @@ test('world news: browser without the app explains it needs the iPhone app', asy
   assert.match(await page.textContent('main'), /World news: not counted/);
   await ctx.close();
 });
+
+test('world news: a failed refresh stops counting old news', async () => {
+  const { ctx, page } = await open({ bridge: true });
+  await page.waitForSelector('[data-testid=news-score]', { timeout: 15000 });
+  assert.match(await page.textContent('main'), /World news is bearish/);
+  await page.evaluate(async () => {
+    const h = window.webkit.messageHandlers.binance;
+    const orig = h.postMessage;
+    h.postMessage = (m) => (m.op === 'fetchText' ? Promise.reject(new Error('offline')) : orig(m));
+    await window.__confluence.loadNews();
+  });
+  await page.waitForSelector('text=World news: not counted');
+  assert.equal(await page.evaluate(() => window.__confluence.newsScore), null);
+  await ctx.close();
+});

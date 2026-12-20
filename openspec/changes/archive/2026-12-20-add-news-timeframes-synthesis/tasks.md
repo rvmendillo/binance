@@ -20,5 +20,5 @@
 ## 4. Docs and gate
 
 - [x] 4.1 README and CHANGELOG entries; note that backtests do not use news
-- [ ] 4.2 Test gate: typecheck, `npm test`, build, `npm run e2e`, CI iOS tests pass
-- [ ] 4.3 Code review with `bmad-code-review`
+- [x] 4.2 Test gate: typecheck, `npm test`, build, `npm run e2e`, CI iOS tests pass
+- [x] 4.3 Code review with `bmad-code-review`

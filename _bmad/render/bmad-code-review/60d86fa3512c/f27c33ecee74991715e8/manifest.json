@@ -1,0 +1,56 @@
+{
+  "generation_hash": "f27c33ecee74991715e8",
+  "inputs": {
+    "jinja2_version": "3.1.6",
+    "project_root": "/home/user/binance",
+    "renderer_sha256": "802b9f8f4ebce0e80b2b51ffe2bdda7a4d36d40dbfa7a5d847571647518bd7db",
+    "resolved_values": {
+      "config.core.output_folder": "/home/user/binance/_bmad-output",
+      "customization.workflow.activation_steps_append": [],
+      "customization.workflow.activation_steps_prepend": [],
+      "customization.workflow.fixes": "apply",
+      "customization.workflow.interactive": false,
+      "customization.workflow.on_complete": "",
+      "customization.workflow.persistent_facts": [],
+      "customization.workflow.quick_lenses": [
+        {
+          "id": "quick",
+          "instruction": "Launch a context-free subagent with this prompt:\n\nRead `{ticket_file}` in full — the ticket, or the epic of a story with no file; it is empty when there is none. The change must meet this intent, not the rest of an epic: {verbatim_intent}\n\nThen read `{plan_file}` — the plan holding the acceptance criteria and intent; empty when there is none — and the files its frontmatter `context:` lists. Read the agent instruction files (`AGENTS.md`, `CLAUDE.md`, or equivalents) at the repository root and in the directories the diff touches; those are the rules. Then read the unified diff at `{diff_file}` — it is the change under review.\n\nReport unmet requirements, invariants, OKR measurement checks, or legacy acceptance criteria (citing traced IDs when present), broken rules, and bugs. Each finding: the location, what goes wrong, and evidence checked against the surrounding code. Output a Markdown list of findings only — no severity, priority, or ranking.\n\nReview by inspection only. Do not modify code, run builds or tests, or invoke quality gates. Do not invoke any skill, and do not spawn subagents of your own — you are the reviewer. Return your findings as text in your final message; do not route them through any findings-reporting tool the host may offer.\n\n",
+          "name": "Quick"
+        }
+      ],
+      "customization.workflow.review": "quick",
+      "initiative_folder": "/home/user/binance/_bmad-output"
+    },
+    "skill_root": "/home/user/binance/.claude/skills/bmad-code-review",
+    "source_sha256": {
+      "references/claims-check.md": "7be5d35dd90a1950addc2062acdf8669026b239117efe1e398da1e8161cfa6f9",
+      "references/deletion-check.md": "0f1f124e4e957147e89164a272b10bedc694ad0d9ad2618c8610ac74ee9cb0da",
+      "review-prompts/edge-case-hunter.md": "5f4572d57340b4c0d155f33454d644a44af101cd7fd02a01591be68a4ebb8b7f",
+      "review-prompts/verification-gap.md": "6a37431885e9b1d2ad781cbf637e0b11eeb202f146cd4fca0020f9d733c09543",
+      "step-01-gather-context.md": "aa402ce29fbf94c3153924de6dc5e4099125c55db4fb56872fd0f8f60ae52bb0",
+      "step-02-review.md": "ff3826c62d4e164ba2788d2cf74351bcd54a142095547de4d4df9ec10806ffa6",
+      "step-03-triage.md": "950b8c0faa9ede279a16aa5c741f903792b849836413ac7ee79a4b57503e29cf",
+      "step-04-route.md": "554d56a219c27a32336f1d6c5ca21acc7bebdba7bb53e85e0537cc858a19a04d",
+      "step-05-present.md": "f3379d41fd82dce11c7ee80809ebed03435579291323caf2b4e947a1894f53b7",
+      "workflow.md": "fbc979c212c54962542eb66afa8f6b5745a6c6179ce974eae90266b0b4a88201"
+    }
+  },
+  "outputs": {
+    "references/claims-check.md": "7be5d35dd90a1950addc2062acdf8669026b239117efe1e398da1e8161cfa6f9",
+    "references/deletion-check.md": "0f1f124e4e957147e89164a272b10bedc694ad0d9ad2618c8610ac74ee9cb0da",
+    "review-prompts/edge-case-hunter.md": "5f4572d57340b4c0d155f33454d644a44af101cd7fd02a01591be68a4ebb8b7f",
+    "review-prompts/verification-gap.md": "6a37431885e9b1d2ad781cbf637e0b11eeb202f146cd4fca0020f9d733c09543",
+    "step-01-gather-context.md": "fa049719380fe7193f587a9143169e9a7d247782422c49efcfb1b74ed0e5ab8e",
+    "step-02-review.md": "6d0cb7598c19b6f99ade44a3ed382377af3be43849495f39ce04888be8cc6b86",
+    "step-03-triage.md": "34d1642d8095a51b6e5b21b37fdd5f02a6c86f9006856d22652d0b57b49ff846",
+    "step-04-route.md": "48f8054a3037eefdfc653cf73f47c18b33e35fadd331cb9ae096ef3c364ed034",
+    "step-05-present.md": "e676f5dee3d94897fb809f74f9021632143187be63c52847ede5b7cd02207f4c",
+    "workflow.md": "76711e8474257b7e260cf27473709e0e9aeba2f66a3e0db294721b9d37b9844e"
+  },
+  "project_root": "/home/user/binance",
+  "project_slug": "binance",
+  "root_hash": "60d86fa3512c",
+  "schema_version": 1,
+  "skill": "bmad-code-review"
+}

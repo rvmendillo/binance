@@ -24,3 +24,8 @@
 - Word-list scoring is coarse; mitigated by requiring 3+ headlines and showing the headlines.
 - Adding a gate check makes buys rarer. That matches the contrarian rule; the reason text names the news so the user sees why.
 - Yahoo may change its feed; a failed index is skipped, and the fallback keeps the gate working.
+
+## Review (bmad-code-review, quick)
+
+Fixed: gate band edge now strict like the engine labels; a failed refresh clears the score so old news never counts; footer text; one load at a time; news loads at app start (not only when the card is open). Tests added for the band edge and the failed refresh.
+Accepted: on nights and weekends the 1h and 4h stock moves are the last trading hours while headlines are current; the ETH column shows ETH on every coin screen, as the spec says.

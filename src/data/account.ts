@@ -274,7 +274,7 @@ const hasNews = (n: number | null | undefined): n is number => typeof n === 'num
 /** Buys need fearful (bearish) news, sells from strength need greedy (bullish) news. Missing news adds no check. */
 function newsCheck(n: number | null | undefined, dir: 1 | -1): [boolean, string][] {
   if (!hasNews(n)) return [];
-  const pass = dir < 0 ? n <= -NEWS_BAND : n >= NEWS_BAND;
+  const pass = dir < 0 ? n < -NEWS_BAND : n > NEWS_BAND; // strict, same as the news engine's labels
   return [[pass, `world news is ${n > NEWS_BAND ? 'bullish' : n < -NEWS_BAND ? 'bearish' : 'mixed'} (${n >= 0 ? '+' : ''}${n.toFixed(2)}); ${dir < 0 ? 'buys wait for bearish news' : 'sells wait for bullish news or your target'}`]];
 }
 
