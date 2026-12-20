@@ -100,6 +100,12 @@ The **Account** tab connects your own API key: balances (in pesos), open orders 
 - The secret key is kept in the iOS Keychain on that iPhone only. The web page never sees it; native code signs each request. Use a **new** key with reading and spot trading on. Turn on withdrawals only if you withdraw from the app, and then restrict the key to your IP (Binance requires this for withdrawals). Each withdrawal is checked against Binance's address rules for the network, then needs the iPhone confirmation (full address shown) and Face ID or your passcode.
 - Stops and targets are not placed for you.
 
+## World news vs prices
+
+Every coin screen has a **World news vs prices** card (iPhone app only: the news sites block browsers). Headlines from Yahoo Finance, MarketWatch and Google News are scored with a market word list. For each horizon (1h, 4h, 1d, 3d, 1w) the card shows the news mood, the average move of seven world indexes (S&P 500, Nasdaq, Euro Stoxx 50, FTSE 100, Nikkei 225, Hang Seng, PSEi), ETH's move, and whether news and prices converge or diverge. A horizon with fewer than 3 scored headlines has no reading.
+
+The horizons combine into one news score (longer horizons weigh more). It appears in the decision reasons and in the trade-button gate: buys also wait for bearish news, sells from strength wait for bullish news; a sell at your own target does not wait. If no news loads, the gate uses the price checks alone and says "news not counted". News is not in backtests or projections: there is no free headline history.
+
 ## About your Binance API keys
 
 The app only uses Binance's **public** market data (`data-api.binance.vision` and its WebSocket streams). Public data needs no key. Your keys are not used, not stored and not in this repository. **This repository is public.**
@@ -130,12 +136,16 @@ tests/, e2e/      unit, property and browser tests
 
 Live paper trading: when a candle closes on Binance's WebSocket, the same simulation is extended by that candle. The live record continues the historical one without a seam. Trades that close after you open the app are tagged LIVE; an open paper position is shown with its entry, current result and stop. If the WebSocket is unavailable, the app polls the REST API instead. Candles missed while the phone slept are fetched on wake-up.
 
+## How changes are made
+
+Spec-driven, see `docs/process.md`: BMAD PRD, epics and stories (`docs/prd.md`, `docs/epics.md`, `docs/stories/`), OpenSpec changes and living specs (`openspec/`), the Spec Kit constitution (`.specify/memory/constitution.md`). History: `CHANGELOG.md`.
+
 ## Testing
 
 | Check | What it proves |
 |---|---|
-| `npm test`: 127 unit and property tests | Indicators match TA-Lib on real ETH data. Custom aggregation reproduces Binance's own 1h/4h/1d/3d/1w/1M candles. Cutting the data at any point never changes earlier decisions (no look-ahead). Cash, coins, fees and P&L reconcile in 200 randomized runs. The Binance client falls back across hosts, respects rate limits and never duplicates candles; a wrong phone clock cannot corrupt candles; the live feed batches subscriptions and recovers from drops. Your plan reproduces its three real sells at 4,000. Peso amounts convert at each day's real exchange rate (buy & hold in pesos equals the dollar return times the USD/PHP move, to 6 decimals). The trader profits when an edge truly exists and stays out on random walks. Projections behave as expected. |
-| `npm run e2e`: 13 browser tests (iPhone viewport, mocked Binance and exchange rates) | Live candles change the decision. Settings re-run the simulation. Custom timeframes are validated. Every style renders. The app falls back to polling. Errors are explained. The WebSocket rate limit is respected. No sideways scrolling at 320 px. Money shows in pesos by default, switches to dollars, and the app refuses to show amounts when exchange rates cannot load. |
+| `npm test`: 160 unit and property tests | Indicators match TA-Lib on real ETH data. Custom aggregation reproduces Binance's own 1h/4h/1d/3d/1w/1M candles. Cutting the data at any point never changes earlier decisions (no look-ahead). Cash, coins, fees and P&L reconcile in 200 randomized runs. The Binance client falls back across hosts, respects rate limits and never duplicates candles; a wrong phone clock cannot corrupt candles; the live feed batches subscriptions and recovers from drops. Your plan reproduces its three real sells at 4,000. Peso amounts convert at each day's real exchange rate (buy & hold in pesos equals the dollar return times the USD/PHP move, to 6 decimals). The trader profits when an edge truly exists and stays out on random walks. Projections behave as expected. |
+| `npm run e2e`: 22 browser tests (iPhone viewport, mocked Binance and exchange rates) | Live candles change the decision. Settings re-run the simulation. Custom timeframes are validated. Every style renders. The app falls back to polling. Errors are explained. The WebSocket rate limit is respected. No sideways scrolling at 320 px. Money shows in pesos by default, switches to dollars, and the app refuses to show amounts when exchange rates cannot load. |
 | GitHub Actions | Runs all of the above, builds the unsigned IPA, and launches it in the iOS simulator with live data. |
 
 ```sh

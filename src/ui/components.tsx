@@ -90,8 +90,9 @@ export function Progress(props: { value: number; label: string }) {
   );
 }
 
-export function DecisionCard(props: { view: ModeView }) {
+export function DecisionCard(props: { view: ModeView; extra?: string[] }) {
   const d = props.view.decision;
+  const reasons = [...d.reasons, ...(props.extra ?? [])];
   return (
     <section class="card" aria-live="polite">
       <h2>Decision now</h2>
@@ -99,9 +100,9 @@ export function DecisionCard(props: { view: ModeView }) {
         <span class={`pill ${d.action}`}>{d.action}</span>
         <div>
           <div class="headline">{d.headline}</div>
-          {d.reasons.length > 0 && (
+          {reasons.length > 0 && (
             <ul class="reasons">
-              {d.reasons.map((r) => (
+              {reasons.map((r) => (
                 <li>{r}</li>
               ))}
             </ul>

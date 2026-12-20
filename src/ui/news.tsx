@@ -15,6 +15,9 @@ export function NewsCard(props: { c: Controller }) {
   const n = c.news;
   useEffect(() => {
     if (!n.updated && !n.loading) void c.loadNews();
+    // headlines and prices move; refresh every 15 minutes while the app is open
+    const t = setInterval(() => void c.loadNews(), 15 * 60_000);
+    return () => clearInterval(t);
   }, []);
   const r = n.result;
   const top = [...n.headlines].filter((h) => h.score !== 0).slice(0, 8);
@@ -48,13 +51,44 @@ export function NewsCard(props: { c: Controller }) {
               </div>
             </div>
             <div>
-              <div class="k">World stocks, 5 days</div>
+              <div class="k">World stocks, 1 week</div>
               <div class={`v ${r.stocks5d >= 0 ? 'buy' : 'sell'}`}>{fmtPct(r.stocks5d, 1)}</div>
             </div>
             <div>
-              <div class="k">ETH, 5 days</div>
+              <div class="k">ETH, 1 week</div>
               <div class={`v ${(r.eth5d ?? 0) >= 0 ? 'buy' : 'sell'}`}>{r.eth5d === null ? '–' : fmtPct(r.eth5d, 1)}</div>
             </div>
+          </div>
+          {n.combined && (
+            <div class="small" data-testid="news-score">
+              Combined news score <b class={n.combined.score > 0.1 ? 'buy' : n.combined.score < -0.1 ? 'sell' : ''}>{n.combined.score >= 0 ? '+' : ''}{n.combined.score.toFixed(2)} ({n.combined.label})</b>, used in the decision and the trade buttons: buys wait for bearish news, sells from strength wait for bullish news.
+            </div>
+          )}
+          <div class="scroll-x">
+            <table class="table" data-testid="news-horizons">
+              <thead>
+                <tr>
+                  <th>Horizon</th>
+                  <th>News</th>
+                  <th>Stocks</th>
+                  <th>ETH</th>
+                  <th>Verdict</th>
+                </tr>
+              </thead>
+              <tbody>
+                {n.horizons.map((h) => (
+                  <tr>
+                    <td>{h.id}</td>
+                    <td class={h.mood ? (h.mood.score > 0.1 ? 'buy' : h.mood.score < -0.1 ? 'sell' : '') : 'faint'}>
+                      {h.mood ? `${h.mood.score >= 0 ? '+' : ''}${h.mood.score.toFixed(2)} (${h.mood.scored})` : 'too few'}
+                    </td>
+                    <td class={h.stocks === null ? 'faint' : h.stocks >= 0 ? 'buy' : 'sell'}>{h.stocks === null ? '–' : fmtPct(h.stocks, 1)}</td>
+                    <td class={h.eth === null ? 'faint' : h.eth >= 0 ? 'buy' : 'sell'}>{h.eth === null ? '–' : fmtPct(h.eth, 1)}</td>
+                    <td>{VERDICT[h.verdict].label}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
           <div class="scroll-x">
             <table class="table">
@@ -62,7 +96,7 @@ export function NewsCard(props: { c: Controller }) {
                 <tr>
                   <th>Index</th>
                   <th>1 day</th>
-                  <th>5 days</th>
+                  <th>1 week</th>
                 </tr>
               </thead>
               <tbody>
@@ -98,7 +132,7 @@ export function NewsCard(props: { c: Controller }) {
             ))}
           </div>
           <div class="tiny faint">
-            {n.headlines.length} headlines from Yahoo Finance, MarketWatch and Google News, scored with a market word list. Index prices from Yahoo Finance. Updated{' '}
+            {n.headlines.length} headlines from Yahoo Finance, MarketWatch and Google News, scored with a market word list. Index prices from Yahoo Finance. News is not in backtests or projections (no free headline history). Updated{' '}
             {fmtAgo(n.updated)}. Information only: it does not unlock or place trades.
           </div>
         </div>

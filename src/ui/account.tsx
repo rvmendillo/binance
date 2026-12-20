@@ -10,10 +10,10 @@ import { baseSymbol, fmtAgo, fmtDate, fmtMoney, fmtQty, fmtUsdt } from './format
 export const isEarnAsset = (a: string) => /^LD[A-Z0-9]{2,}$/.test(a);
 
 /** Whether every algorithm and timeframe agree, for a view's latest candle. */
-export function gateFor(view: ModeView | undefined): Convergence {
+export function gateFor(view: ModeView | undefined, news: number | null = null): Convergence {
   if (!view) return { buy: false, sell: false, buyWhy: 'analysis still loading', sellWhy: 'analysis still loading' };
   const s = view.snapshot;
-  return convergence({ action: view.decision.action, D: s.D, A: s.A, B: s.B, H: s.H, votes: s.votes });
+  return convergence({ action: view.decision.action, D: s.D, A: s.A, B: s.B, H: s.H, votes: s.votes, news });
 }
 
 /** The app's decision turned into a suggested order for the real account, or null. */
@@ -37,7 +37,7 @@ export function SuggestButton(props: { c: Controller; view: ModeView }) {
   const { c, view } = props;
   if (!c.bridge || !c.account.connected || (view.decision.action !== 'BUY' && view.decision.action !== 'SELL')) return null;
   const s = suggestFor(c, view);
-  const g = gateFor(view);
+  const g = gateFor(view, c.newsScore);
   const open = view.decision.action === 'BUY' ? g.buy : g.sell;
   return (
     <div class="row wrap" style={{ marginTop: '10px' }}>
@@ -45,6 +45,7 @@ export function SuggestButton(props: { c: Controller; view: ModeView }) {
         Review suggested order
       </button>
       {!open && <span class="tiny muted">Locked until all analysis agrees: {view.decision.action === 'BUY' ? g.buyWhy : g.sellWhy}.</span>}
+      {g.newsNote && <span class="tiny muted">{g.newsNote}</span>}
       {open && !s && <span class="tiny muted">Not enough free balance for a suggestion.</span>}
     </div>
   );
@@ -58,7 +59,7 @@ export function AlertsBar(props: { c: Controller }) {
     <div class="stack" style={{ gap: '8px', marginBottom: '10px' }} aria-live="assertive">
       {c.alerts.map((a) => {
         const view = c.view(a.symbol, a.mode);
-        const g = gateFor(view);
+        const g = gateFor(view, c.newsScore);
         const s = view && (a.action === 'BUY' ? g.buy : g.sell) ? suggestFor(c, view) : null;
         return (
           <div class={`banner ${a.action === 'BUY' ? 'info' : 'error'}`} role="status">
@@ -387,7 +388,7 @@ function TickerWatch(props: { c: Controller; symbols: string[] }) {
  */
 export function QuickTrade(props: { c: Controller; symbol: string; view: ModeView | undefined }) {
   const { c, symbol } = props;
-  const g = gateFor(props.view);
+  const g = gateFor(props.view, c.newsScore);
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   if (!c.bridge || !c.account.connected) return null;

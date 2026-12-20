@@ -1,6 +1,7 @@
 # Story news-1: News in every timeframe and in every analysis
 
-Status: proposed
+Status: done
+Epic: E7
 Change: `openspec/changes/add-news-timeframes-synthesis`
 
 ## Story

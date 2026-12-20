@@ -219,6 +219,8 @@ export interface ConvergenceInput {
   B: number;
   H: number;
   votes: { bull: number; bear: number; neutral: number };
+  /** Combined world-news score in [-1, 1]; null or missing when no news is loaded. */
+  news?: number | null;
 }
 
 export interface Convergence {
@@ -227,6 +229,8 @@ export interface Convergence {
   /** Why buying / selling is not enabled right now. */
   buyWhy: string;
   sellWhy: string;
+  /** Set when news was not available, so the gate used the price checks alone. */
+  newsNote?: string;
 }
 
 /**
@@ -248,15 +252,30 @@ export function convergence(x: ConvergenceInput, minAgree = 0.8, minScore = 0.2)
     [ok(x.D) && x.D <= -minScore, `overall score ${ok(x.D) ? x.D.toFixed(2) : '–'} is not below -${minScore}`],
     [ok(x.H) && x.H < 0, 'the higher timeframes are not bearish'],
     [x.votes.bear >= 2 * Math.max(1, x.votes.bull), `algorithms split ${x.votes.bull} bullish / ${x.votes.bear} bearish`],
+    ...newsCheck(x.news, -1),
   ]);
   const s = why([
     [ok(x.A) && x.A >= minAgree, `only ${Math.round((x.A || 0) * 100)}% of timeframes are bullish (sells wait for at least ${minAgree * 100}% or your target)`],
     [ok(x.D) && x.D >= minScore, `overall score ${ok(x.D) ? x.D.toFixed(2) : '–'} is not above ${minScore}`],
     [ok(x.H) && x.H > 0, 'the higher timeframes are not bullish'],
     [x.votes.bull >= 2 * Math.max(1, x.votes.bear), `algorithms split ${x.votes.bull} bullish / ${x.votes.bear} bearish`],
+    ...newsCheck(x.news, 1),
   ]);
+  // a sell from your own target does not wait for news
   const sell = x.action === 'SELL' || s.length === 0;
-  return { buy: b.length === 0, sell, buyWhy: b.join('; '), sellWhy: sell ? '' : s.join('; ') };
+  const out: Convergence = { buy: b.length === 0, sell, buyWhy: b.join('; '), sellWhy: sell ? '' : s.join('; ') };
+  if (!hasNews(x.news)) out.newsNote = 'news not counted (no news loaded)';
+  return out;
+}
+
+/** Mood band for the news check (same as the news engine). */
+export const NEWS_BAND = 0.1;
+const hasNews = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n);
+/** Buys need fearful (bearish) news, sells from strength need greedy (bullish) news. Missing news adds no check. */
+function newsCheck(n: number | null | undefined, dir: 1 | -1): [boolean, string][] {
+  if (!hasNews(n)) return [];
+  const pass = dir < 0 ? n <= -NEWS_BAND : n >= NEWS_BAND;
+  return [[pass, `world news is ${n > NEWS_BAND ? 'bullish' : n < -NEWS_BAND ? 'bearish' : 'mixed'} (${n >= 0 ? '+' : ''}${n.toFixed(2)}); ${dir < 0 ? 'buys wait for bearish news' : 'sells wait for bullish news or your target'}`]];
 }
 
 /** One network a coin can be withdrawn on (from /sapi/v1/capital/config/getall). */

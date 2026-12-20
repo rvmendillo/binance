@@ -83,7 +83,7 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
   if (bridge) {
     // stand-in for the iPhone app's native bridge; records every call
     const dir = new URL('../tests/fixtures/news/', import.meta.url);
-    const news = Object.fromEntries(['yahoo.xml', 'google.xml', 'marketwatch.xml', 'gspc.json'].map((f) => [f, readFileSync(new URL(f, dir), 'utf8')]));
+    const news = Object.fromEntries(['google.xml', 'marketwatch.xml', 'gspc-1h.json'].map((f) => [f, readFileSync(new URL(f, dir), 'utf8')]));
     await page.addInitScript((n) => { window.__news = n; }, news);
     await page.addInitScript(() => {
       const st = { connected: false };
@@ -103,7 +103,12 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
           case 'withdraw': return reply({ id: 'w-123' });
           case 'fetchText': {
             const u = m.args.url;
-            const f = u.includes('finance.yahoo.com/rss') ? 'yahoo.xml' : u.includes('google') ? 'google.xml' : u.includes('dowjones') ? 'marketwatch.xml' : u.includes('/chart/') ? 'gspc.json' : null;
+            if (u.includes('finance.yahoo.com/rss')) {
+              // fresh, clearly bearish headlines so the combined score does not depend on the fixture's age
+              const items = Array.from({ length: 8 }, (_, i) => `<item><title>Stocks plunge as recession fears grow ${i}</title><link>https://example.com/${i}</link><pubDate>${new Date(Date.now() - i * 600000).toUTCString()}</pubDate></item>`).join('');
+              return reply({ text: `<?xml version="1.0"?><rss><channel>${items}</channel></rss>` });
+            }
+            const f = u.includes('google') ? 'google.xml' : u.includes('dowjones') ? 'marketwatch.xml' : u.includes('/chart/') ? 'gspc-1h.json' : null;
             return f ? reply({ text: window.__news[f] }) : Promise.reject(new Error('URL not allowed.'));
           }
           case 'read': if (m.args.endpoint === 'withdrawAddresses') return reply([{ name: 'Ledger', coin: 'ETH', network: 'ETH', address: '0x' + 'c'.repeat(40), addressTag: '', whiteStatus: true }, { name: 'Old BSC', coin: 'ETH', network: 'BSC', address: '0x' + 'd'.repeat(40), addressTag: '', whiteStatus: false }]);
@@ -560,6 +565,11 @@ test('world news vs prices: headlines scored and compared with index moves', asy
   assert.match(card, /Converging|Diverging|Unclear/);
   assert.match(card, /S&P 500/);
   assert.match(card, /headlines from Yahoo Finance/);
+  // every horizon, and the combined score that feeds the decision and the gate
+  const rows = await page.$$eval('[data-testid=news-horizons] tbody tr td:first-child', (t) => t.map((x) => x.textContent));
+  assert.deepEqual(rows, ['1h', '4h', '1d', '3d', '1w']);
+  assert.match(await page.textContent('[data-testid=news-score]'), /bearish/);
+  assert.match(await page.textContent('main'), /World news is bearish/);
   const calls = await page.evaluate(() => window.__bridgeCalls.filter((c) => c.op === 'fetchText').map((c) => c.args.url));
   assert.ok(calls.length >= 4);
   assert.ok(calls.every((u) => u.startsWith('https://')));
@@ -570,5 +580,6 @@ test('world news: browser without the app explains it needs the iPhone app', asy
   const { ctx, page } = await open();
   await page.waitForSelector('[data-testid=news-card] .note');
   assert.match(await page.textContent('[data-testid=news-card]'), /iPhone app/);
+  assert.match(await page.textContent('main'), /World news: not counted/);
   await ctx.close();
 });

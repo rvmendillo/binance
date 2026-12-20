@@ -9,7 +9,7 @@ import type { Kline } from '../data/binance.ts';
 import { loadFx, type FxLoad } from '../data/fx.ts';
 import { LiveFeed, Market, parseWsKline, type FeedStatus } from '../data/market.ts';
 import type { Currency, FxSeries } from '../engine/fx.ts';
-import { chartUrl, compareNewsToPrices, NEWS_FEEDS, newsMood, parseRss, parseYahooChart, WORLD_INDEXES, type Headline, type MarketMove, type NewsVsPrice } from '../engine/news.ts';
+import { chartUrl, combineNews, compareNewsToPrices, movesByHorizon, NEWS_FEEDS, newsMood, parseRss, parseYahooChart, readHorizons, WORLD_INDEXES, type Headline, type HorizonReading, type MarketMove, type NewsScore, type NewsVsPrice } from '../engine/news.ts';
 import type { PlanProjection } from '../engine/planProjection.ts';
 import { DEFAULT_SETTINGS, MODES, type ModeId, type Settings } from '../engine/presets.ts';
 import { validateDcaPlan } from '../engine/strategies/dcaPlan.ts';
@@ -117,9 +117,21 @@ export class Controller {
     updated: number;
   } = { connected: false, apiKey: '', info: null, warnings: [], openOrders: [], trades: [], loading: false, error: null, updated: 0 };
   /** Global market news vs actual price movement. */
-  news: { loading: boolean; error: string | null; headlines: Headline[]; moves: MarketMove[]; result: NewsVsPrice | null; updated: number } = {
-    loading: false, error: null, headlines: [], moves: [], result: null, updated: 0,
-  };
+  news: {
+    loading: boolean;
+    error: string | null;
+    headlines: Headline[];
+    moves: MarketMove[];
+    result: NewsVsPrice | null;
+    horizons: HorizonReading[];
+    combined: NewsScore | null;
+    updated: number;
+  } = { loading: false, error: null, headlines: [], moves: [], result: null, horizons: [], combined: null, updated: 0 };
+
+  /** Combined news score for the trade gate; null when no news is loaded. */
+  get newsScore(): number | null {
+    return this.news.combined?.score ?? null;
+  }
   /** Suggestion shown as an order ticket for the user to review (never sent automatically). */
   ticket: Suggestion | null = null;
   /** Real-time suggestions: a decision that just turned BUY or SELL on a live candle. */
@@ -175,16 +187,22 @@ export class Controller {
       const charts = await Promise.allSettled(WORLD_INDEXES.map(async (i) => parseYahooChart(JSON.parse(String(await text(chartUrl(i.symbol)))), i.name)));
       const moves = charts.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));
       let eth5d: number | null = null;
+      let ethMoves: ReturnType<typeof movesByHorizon> | Record<string, never> = {};
       try {
-        const set = this.market.get('ETHUSDT', '1d') ?? (await this.market.load('ETHUSDT', '1d', 30));
-        const c = set.rows.map((r) => r[4]);
-        if (c.length > 5) eth5d = c[c.length - 1] / c[c.length - 6] - 1;
+        const set = this.market.get('ETHUSDT', '1h') ?? (await this.market.load('ETHUSDT', '1h', 200));
+        const pts = set.rows.map((r) => ({ time: r[0], close: r[4] }));
+        if (pts.length > 2) {
+          ethMoves = movesByHorizon(pts);
+          eth5d = ethMoves['1w'] ?? null;
+        }
       } catch {
         /* ETH part is optional */
       }
       if (!headlines.length && !moves.length) throw new Error('No news source answered.');
-      const result = compareNewsToPrices(newsMood(headlines, Date.now(), 3), moves, eth5d);
-      this.news = { loading: false, error: null, headlines, moves, result, updated: Date.now() };
+      const now = Date.now();
+      const result = compareNewsToPrices(newsMood(headlines, now, 3), moves, eth5d);
+      const horizons = readHorizons(headlines, now, moves, ethMoves);
+      this.news = { loading: false, error: null, headlines, moves, result, horizons, combined: combineNews(horizons), updated: now };
     } catch (e) {
       this.news = { ...this.news, loading: false, error: e instanceof Error ? e.message : String(e) };
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toRows } from '../src/ui/account.tsx';
-import { addressesFor, parseSavedAddresses, checkWithdraw, parseNetworks, buildOrder, floorToStep, getBridge, keyWarnings, parseAccount, parseRules, suggestOrder } from '../src/data/account.ts';
+import { addressesFor, parseSavedAddresses, checkWithdraw, parseNetworks, buildOrder, floorToStep, getBridge, keyWarnings, parseAccount, parseRules, suggestOrder, convergence } from '../src/data/account.ts';
 
 // shape of Binance /api/v3/exchangeInfo?symbol=ETHUSDT (filters trimmed to the ones used)
 const info = {
@@ -177,5 +177,29 @@ describe('saved addresses', () => {
     expect(addressesFor(book, 'ETH', ['ETH', 'ARBITRUM']).map((a) => a.name)).toEqual(['Ledger', 'Any coin']);
     expect(addressesFor(book, 'ETH', ['ETH']).map((a) => a.name)).toEqual(['Ledger']);
     expect(addressesFor(book, 'XRP', ['XRP'])[0].addressTag).toBe('123');
+  });
+});
+
+describe('convergence with world news', () => {
+  const bearish = { action: 'BUY' as const, D: -0.5, A: 0, B: 0.9, H: -0.3, votes: { bull: 1, bear: 5, neutral: 0 } };
+  const bullish = { action: 'HOLD' as const, D: 0.5, A: 0.9, B: 0, H: 0.3, votes: { bull: 5, bear: 1, neutral: 0 } };
+  it('bullish news blocks a contrarian buy and names the news', () => {
+    const g = convergence({ ...bearish, news: 0.4 });
+    expect(g.buy).toBe(false);
+    expect(g.buyWhy).toMatch(/world news is bullish/);
+    expect(convergence({ ...bearish, news: -0.4 }).buy).toBe(true);
+  });
+  it('bearish news blocks a sell from strength', () => {
+    expect(convergence({ ...bullish, news: -0.3 }).sell).toBe(false);
+    expect(convergence({ ...bullish, news: 0.3 }).sell).toBe(true);
+  });
+  it('a sell from your target does not wait for news', () => {
+    expect(convergence({ ...bullish, action: 'SELL', news: -0.9 }).sell).toBe(true);
+  });
+  it('no news: price checks alone, with a note', () => {
+    const g = convergence({ ...bearish, news: null });
+    expect(g.buy).toBe(true);
+    expect(g.newsNote).toMatch(/news not counted/);
+    expect(convergence({ ...bearish, news: -0.4 }).newsNote).toBeUndefined();
   });
 });

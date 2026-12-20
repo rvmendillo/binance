@@ -118,15 +118,142 @@ export interface MarketMove {
   /** Change over the last day and the last 5 trading days. */
   d1: number;
   d5: number;
+  /** Move over each horizon (hourly data). */
+  moves?: Record<HorizonId, number | null>;
 }
 
-/** Parse Yahoo's chart API response (daily closes). */
+/** Parse Yahoo's chart API response. Hourly closes give every horizon; daily closes give 1d and longer. */
 export function parseYahooChart(json: unknown, name: string): MarketMove | null {
-  const r = (json as { chart?: { result?: { meta?: { symbol?: string }; indicators?: { quote?: { close?: (number | null)[] }[] } }[] } })?.chart?.result?.[0];
-  const closes = (r?.indicators?.quote?.[0]?.close ?? []).filter((x): x is number => typeof x === 'number' && x > 0);
-  if (closes.length < 6) return null;
-  const last = closes[closes.length - 1];
-  return { symbol: r?.meta?.symbol ?? name, name, last, d1: last / closes[closes.length - 2] - 1, d5: last / closes[closes.length - 6] - 1 };
+  const r = (json as { chart?: { result?: { meta?: { symbol?: string }; timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[] }[] } }[] } })?.chart?.result?.[0];
+  const ts = r?.timestamp ?? [];
+  const raw = r?.indicators?.quote?.[0]?.close ?? [];
+  const points: PricePoint[] = [];
+  raw.forEach((c, i) => {
+    if (typeof c === 'number' && c > 0 && Number.isFinite(ts[i])) points.push({ time: ts[i] * 1000, close: c });
+  });
+  if (points.length < 6) return null;
+  const last = points[points.length - 1].close;
+  const moves = movesByHorizon(points);
+  return {
+    symbol: r?.meta?.symbol ?? name,
+    name,
+    last,
+    d1: moves['1d'] ?? last / points[points.length - 2].close - 1,
+    d5: moves['1w'] ?? last / points[points.length - 6].close - 1,
+    moves,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Horizons: the same idea as the timeframes of the price analysis.
+
+export type HorizonId = '1h' | '4h' | '1d' | '3d' | '1w';
+export const HORIZONS: { id: HorizonId; ms: number; weight: number }[] = [
+  { id: '1h', ms: 3_600_000, weight: 1 },
+  { id: '4h', ms: 4 * 3_600_000, weight: 2 },
+  { id: '1d', ms: 86_400_000, weight: 3 },
+  { id: '3d', ms: 3 * 86_400_000, weight: 4 },
+  { id: '1w', ms: 7 * 86_400_000, weight: 5 },
+];
+/** A horizon needs this many scored headlines to have a reading. */
+export const MIN_SCORED = 3;
+/** Mood above +0.1 is bullish, below -0.1 bearish. */
+export const MOOD_BAND = 0.1;
+
+export interface PricePoint {
+  time: number;
+  close: number;
+}
+
+/**
+ * Price move over each horizon, measured back from the last bar (markets close at night
+ * and on weekends, so "the last hour" is the last trading hour). Null when the data does
+ * not reach back that far.
+ */
+export function movesByHorizon(points: PricePoint[]): Record<HorizonId, number | null> {
+  const out = {} as Record<HorizonId, number | null>;
+  const last = points[points.length - 1];
+  for (const h of HORIZONS) {
+    let ref: PricePoint | undefined;
+    for (let i = points.length - 2; i >= 0; i--) {
+      if (points[i].time <= last.time - h.ms) {
+        ref = points[i];
+        break;
+      }
+    }
+    out[h.id] = last && ref ? last.close / ref.close - 1 : null;
+  }
+  return out;
+}
+
+export interface HorizonReading {
+  id: HorizonId;
+  weight: number;
+  /** Null when fewer than MIN_SCORED headlines are scored in this horizon. */
+  mood: Mood | null;
+  /** Average move of the world indexes that have data for this horizon. */
+  stocks: number | null;
+  eth: number | null;
+  verdict: NewsVsPrice['verdict'];
+}
+
+/** Flat band: smaller moves count as no direction (short horizons move less). */
+export const flatBand = (id: HorizonId) => (id === '1h' || id === '4h' ? 0.002 : 0.005);
+
+export function verdictOf(mood: Mood | null, move: number | null, band: number): NewsVsPrice['verdict'] {
+  if (!mood || move === null) return 'unclear';
+  const n = mood.label === 'bullish' ? 1 : mood.label === 'bearish' ? -1 : 0;
+  const p = Math.abs(move) < band ? 0 : Math.sign(move);
+  if (n === 0 || p === 0) return 'unclear';
+  if (n === p) return n > 0 ? 'converging-up' : 'converging-down';
+  return 'diverging';
+}
+
+/** News mood, stock and ETH moves, and a verdict for every horizon. */
+export function readHorizons(headlines: Headline[], now: number, moves: MarketMove[], eth: Partial<Record<HorizonId, number | null>>): HorizonReading[] {
+  return HORIZONS.map((h) => {
+    const m = newsMood(headlines, now, h.ms / 86_400_000);
+    const mood = m.scored >= MIN_SCORED ? m : null;
+    const have = moves.map((x) => x.moves?.[h.id]).filter((v): v is number => typeof v === 'number');
+    const stocks = have.length ? have.reduce((a, v) => a + v, 0) / have.length : null;
+    return { id: h.id, weight: h.weight, mood, stocks, eth: eth[h.id] ?? null, verdict: verdictOf(mood, stocks, flatBand(h.id)) };
+  });
+}
+
+export interface NewsScore {
+  /** Weighted mean mood over horizons with a reading, in [-1, 1]. */
+  score: number;
+  label: Mood['label'];
+  /** Horizons with a reading, and how many of them lean the same way as the score. */
+  horizons: number;
+  agree: number;
+  /** Horizons where news and stock prices converge. */
+  converging: number;
+}
+
+/** One news number for the synthesis; null when no horizon has a reading. */
+export function combineNews(readings: HorizonReading[]): NewsScore | null {
+  const live = readings.filter((r) => r.mood);
+  if (!live.length) return null;
+  const w = live.reduce((a, r) => a + r.weight, 0);
+  const score = live.reduce((a, r) => a + r.weight * r.mood!.score, 0) / w;
+  const label: Mood['label'] = score > MOOD_BAND ? 'bullish' : score < -MOOD_BAND ? 'bearish' : 'mixed';
+  const dir = Math.sign(score);
+  return {
+    score,
+    label,
+    horizons: live.length,
+    agree: live.filter((r) => dir !== 0 && Math.sign(r.mood!.score) === dir && Math.abs(r.mood!.score) > MOOD_BAND).length,
+    converging: readings.filter((r) => r.verdict === 'converging-up' || r.verdict === 'converging-down').length,
+  };
+}
+
+/** Plain-language lines for the decision reasons. */
+export function newsReasons(n: NewsScore | null): string[] {
+  if (!n) return ['World news: not counted (no news loaded).'];
+  return [
+    `World news is ${n.label} (${n.score >= 0 ? '+' : ''}${n.score.toFixed(2)}): ${n.agree} of ${n.horizons} horizons lean that way; news and stocks converge on ${n.converging}.`,
+  ];
 }
 
 export interface NewsVsPrice {
@@ -150,13 +277,13 @@ export function compareNewsToPrices(mood: Mood, moves: MarketMove[], eth5d: numb
     text = 'Not enough headlines or price data to compare.';
   } else if (newsDir !== 0 && newsDir === priceDir) {
     verdict = newsDir > 0 ? 'converging-up' : 'converging-down';
-    text = `News and prices agree: headlines are ${mood.label} and world stocks moved ${(stocks5d * 100).toFixed(1)}% in 5 days.`;
+    text = `News and prices agree: headlines are ${mood.label} and world stocks moved ${(stocks5d * 100).toFixed(1)}% in a week.`;
   } else if (newsDir === 0 || priceDir === 0) {
     verdict = 'unclear';
-    text = `No clear direction: headlines are ${mood.label}, world stocks moved ${(stocks5d * 100).toFixed(1)}% in 5 days.`;
+    text = `No clear direction: headlines are ${mood.label}, world stocks moved ${(stocks5d * 100).toFixed(1)}% in a week.`;
   } else {
     verdict = 'diverging';
-    text = `News and prices disagree: headlines are ${mood.label} but world stocks moved ${(stocks5d * 100).toFixed(1)}% in 5 days.`;
+    text = `News and prices disagree: headlines are ${mood.label} but world stocks moved ${(stocks5d * 100).toFixed(1)}% in a week.`;
   }
   if (eth5d !== null && priceDir !== 0) {
     text += Math.sign(eth5d) === priceDir ? ` ETH moved with stocks (${(eth5d * 100).toFixed(1)}%).` : ` ETH went the other way (${(eth5d * 100).toFixed(1)}%).`;
@@ -168,7 +295,7 @@ export function compareNewsToPrices(mood: Mood, moves: MarketMove[], eth5d: numb
 export const NEWS_FEEDS = [
   { source: 'Yahoo Finance', url: 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EDJI,%5EIXIC,%5EFTSE,%5EN225&region=US&lang=en-US' },
   { source: 'MarketWatch', url: 'https://feeds.content.dowjones.io/public/rss/mw_topstories' },
-  { source: 'Google News', url: 'https://news.google.com/rss/search?q=global+stock+market+when:3d&hl=en-US&gl=US&ceid=US:en' },
+  { source: 'Google News', url: 'https://news.google.com/rss/search?q=global+stock+market+when:7d&hl=en-US&gl=US&ceid=US:en' },
 ];
 export const WORLD_INDEXES = [
   { symbol: '^GSPC', name: 'S&P 500' },
@@ -179,4 +306,4 @@ export const WORLD_INDEXES = [
   { symbol: '^HSI', name: 'Hang Seng' },
   { symbol: 'PSEI.PS', name: 'PSEi' },
 ];
-export const chartUrl = (symbol: string) => `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1mo&interval=1d`;
+export const chartUrl = (symbol: string) => `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1mo&interval=1h`;
