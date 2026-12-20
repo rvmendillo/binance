@@ -190,6 +190,16 @@ final class BinanceBridge: NSObject, WKScriptMessageHandlerWithReply {
             return try await signed("GET", "/api/v3/myTrades", [("symbol", order.symbol), ("limit", "50")])
         case "openOrders":
             return try await signed("GET", "/api/v3/openOrders", [])
+        case "fetchText":
+            // public market news and index prices; only these exact URL prefixes are fetched
+            guard let raw = args["url"] as? String, NewsFetch.allowed(raw), let url = URL(string: raw) else { throw BridgeError.message("URL not allowed.") }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.setValue("Mozilla/5.0 (iPhone) Confluence", forHTTPHeaderField: "User-Agent")
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw BridgeError.message("News source returned HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0).") }
+            // wrapped in JSON like every other reply
+            let text = String(decoding: data.prefix(2_000_000), as: UTF8.self)
+            return String(decoding: try JSONSerialization.data(withJSONObject: ["text": text]), as: UTF8.self)
         case "read":
             // read-only endpoints from a fixed list; parameters are validated
             guard let name = args["endpoint"] as? String, let ep = ReadEndpoint.all[name] else { throw BridgeError.message("Unknown endpoint.") }
@@ -420,5 +430,17 @@ struct WithdrawRequest: Equatable {
 
     var summary: String {
         "Send \(amount) \(coin) on the \(network) network to:\n\n\(address)\(addressTag.map { "\nMemo/tag: \($0)" } ?? "")\n\nCheck every character. Sending to a wrong address or network loses the funds. This cannot be undone."
+    }
+}
+
+enum NewsFetch {
+    static let prefixes = [
+        "https://feeds.finance.yahoo.com/rss/2.0/headline?",
+        "https://feeds.content.dowjones.io/public/rss/",
+        "https://news.google.com/rss/search?",
+        "https://query1.finance.yahoo.com/v8/finance/chart/",
+    ]
+    static func allowed(_ url: String) -> Bool {
+        prefixes.contains { url.hasPrefix($0) } && !url.contains("@") && !url.contains("\\")
     }
 }

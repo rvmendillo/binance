@@ -54,3 +54,13 @@ final class WithdrawRequestTests: XCTestCase {
         for b in bad { XCTAssertThrowsError(try WithdrawRequest(b), "\(b)") }
     }
 }
+
+final class NewsFetchTests: XCTestCase {
+    func testAllowlist() {
+        XCTAssertTrue(NewsFetch.allowed("https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1mo&interval=1d"))
+        XCTAssertTrue(NewsFetch.allowed("https://news.google.com/rss/search?q=stocks"))
+        XCTAssertFalse(NewsFetch.allowed("https://evil.example/rss"))
+        XCTAssertFalse(NewsFetch.allowed("https://news.google.com.evil.example/rss/search?q=x"))
+        XCTAssertFalse(NewsFetch.allowed("https://api.binance.com/sapi/v1/capital/withdraw/apply"))
+    }
+}

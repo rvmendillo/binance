@@ -9,6 +9,7 @@ import type { Kline } from '../data/binance.ts';
 import { loadFx, type FxLoad } from '../data/fx.ts';
 import { LiveFeed, Market, parseWsKline, type FeedStatus } from '../data/market.ts';
 import type { Currency, FxSeries } from '../engine/fx.ts';
+import { chartUrl, compareNewsToPrices, NEWS_FEEDS, newsMood, parseRss, parseYahooChart, WORLD_INDEXES, type Headline, type MarketMove, type NewsVsPrice } from '../engine/news.ts';
 import type { PlanProjection } from '../engine/planProjection.ts';
 import { DEFAULT_SETTINGS, MODES, type ModeId, type Settings } from '../engine/presets.ts';
 import { validateDcaPlan } from '../engine/strategies/dcaPlan.ts';
@@ -115,6 +116,10 @@ export class Controller {
     error: string | null;
     updated: number;
   } = { connected: false, apiKey: '', info: null, warnings: [], openOrders: [], trades: [], loading: false, error: null, updated: 0 };
+  /** Global market news vs actual price movement. */
+  news: { loading: boolean; error: string | null; headlines: Headline[]; moves: MarketMove[]; result: NewsVsPrice | null; updated: number } = {
+    loading: false, error: null, headlines: [], moves: [], result: null, updated: 0,
+  };
   /** Suggestion shown as an order ticket for the user to review (never sent automatically). */
   ticket: Suggestion | null = null;
   /** Real-time suggestions: a decision that just turned BUY or SELL on a live candle. */
@@ -152,6 +157,38 @@ export class Controller {
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /** Fetch feeds and world index prices (native layer: these sites do not allow browser access). */
+  async loadNews(): Promise<void> {
+    if (!this.bridge) {
+      this.news = { ...this.news, error: 'News scanning works in the iPhone app (the news sites block browsers).' };
+      this.emit();
+      return;
+    }
+    this.news = { ...this.news, loading: true, error: null };
+    this.emit();
+    const text = async (url: string) => (await this.bridge!.call<{ text: string }>('fetchText', { url })).text;
+    try {
+      const feeds = await Promise.allSettled(NEWS_FEEDS.map(async (f) => parseRss(String(await text(f.url)), f.source)));
+      const headlines = feeds.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).sort((a, b) => b.time - a.time);
+      const charts = await Promise.allSettled(WORLD_INDEXES.map(async (i) => parseYahooChart(JSON.parse(String(await text(chartUrl(i.symbol)))), i.name)));
+      const moves = charts.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));
+      let eth5d: number | null = null;
+      try {
+        const set = this.market.get('ETHUSDT', '1d') ?? (await this.market.load('ETHUSDT', '1d', 30));
+        const c = set.rows.map((r) => r[4]);
+        if (c.length > 5) eth5d = c[c.length - 1] / c[c.length - 6] - 1;
+      } catch {
+        /* ETH part is optional */
+      }
+      if (!headlines.length && !moves.length) throw new Error('No news source answered.');
+      const result = compareNewsToPrices(newsMood(headlines, Date.now(), 3), moves, eth5d);
+      this.news = { loading: false, error: null, headlines, moves, result, updated: Date.now() };
+    } catch (e) {
+      this.news = { ...this.news, loading: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    this.emit();
   }
 
   dismissAlert(id: number) {

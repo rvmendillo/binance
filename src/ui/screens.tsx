@@ -6,6 +6,7 @@ import type { ModeView } from '../worker/viewModel.ts';
 import { LinesChart, PriceChart, resolveColor, SERIES_COLORS, type PriceLine } from './charts.tsx';
 import { ChangeChip, ConfluenceCard, DecisionCard, Icon, ModePicker, PerformanceCard, PlanCard, Progress, Segmented, SetupCard, TradesCard } from './components.tsx';
 import { QuickTrade, SuggestButton } from './account.tsx';
+import { NewsCard } from './news.tsx';
 import type { Controller } from './controller.ts';
 import { baseSymbol, fmtAgo, fmtDate, fmtDays, fmtMoney, fmtMoneyPrice, fmtPct, fmtPrice, fmtUsdt, fmtYears, type Money } from './format.ts';
 
@@ -95,6 +96,7 @@ function ModeContent(props: { c: Controller; view: ModeView; computing: boolean;
         </div>
       </section>
       <ConfluenceCard view={view} />
+      {view.isEth && <NewsCard c={c} />}
       <PerformanceCard view={view} />
       <TradesCard run={primaryRun} symbol={view.symbol} currency={view.currency} />
       <div class="footer-note">

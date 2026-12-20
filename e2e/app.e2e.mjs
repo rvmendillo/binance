@@ -82,6 +82,9 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
   // exchange rates: Frankfurter history, and the two "latest rate" fallbacks
   if (bridge) {
     // stand-in for the iPhone app's native bridge; records every call
+    const dir = new URL('../tests/fixtures/news/', import.meta.url);
+    const news = Object.fromEntries(['yahoo.xml', 'google.xml', 'marketwatch.xml', 'gspc.json'].map((f) => [f, readFileSync(new URL(f, dir), 'utf8')]));
+    await page.addInitScript((n) => { window.__news = n; }, news);
     await page.addInitScript(() => {
       const st = { connected: false };
       window.__bridgeCalls = [];
@@ -98,6 +101,11 @@ async function open({ viewport, rest, ws = 'ok', settings, fx = 'ok', bridge = f
           case 'restrictions': return reply({ enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: true, ipRestrict: false });
           case 'testOrder': return reply({});
           case 'withdraw': return reply({ id: 'w-123' });
+          case 'fetchText': {
+            const u = m.args.url;
+            const f = u.includes('finance.yahoo.com/rss') ? 'yahoo.xml' : u.includes('google') ? 'google.xml' : u.includes('dowjones') ? 'marketwatch.xml' : u.includes('/chart/') ? 'gspc.json' : null;
+            return f ? reply({ text: window.__news[f] }) : Promise.reject(new Error('URL not allowed.'));
+          }
           case 'read': if (m.args.endpoint === 'withdrawAddresses') return reply([{ name: 'Ledger', coin: 'ETH', network: 'ETH', address: '0x' + 'c'.repeat(40), addressTag: '', whiteStatus: true }, { name: 'Old BSC', coin: 'ETH', network: 'BSC', address: '0x' + 'd'.repeat(40), addressTag: '', whiteStatus: false }]);
             if (m.args.endpoint === 'coinConfig') return reply([{ coin: 'BTC', networkList: [{ network: 'BTC', name: 'Bitcoin', withdrawEnable: true, withdrawFee: '0.0001', withdrawMin: '0.001', withdrawMax: '100', withdrawIntegerMultiple: '0.00000001', addressRegex: '^(bc1|[13])[a-zA-HJ-NP-Z0-9]{25,62}$', memoRegex: '', sameAddress: false }] }, { coin: 'ETH', networkList: [{ network: 'ETH', name: 'Ethereum (ERC20)', withdrawEnable: true, withdrawFee: '0.0008', withdrawMin: '0.0016', withdrawMax: '10000', withdrawIntegerMultiple: '0.00000001', addressRegex: '^(0x)[0-9A-Fa-f]{40}$', memoRegex: '', sameAddress: false }] }]);
             return reply(m.args.endpoint === 'allOrders' ? [{ orderId: 7, side: 'BUY', status: 'FILLED', price: '0', origQty: '0.2', time: 1790000000000 }] : { rows: [] });
@@ -542,5 +550,25 @@ test('WBETH sells instantly on the spot pair after a test order', async () => {
   const c = await page.evaluate(() => window.__bridgeCalls.filter((m) => m.op === 'testOrder' || m.op === 'placeOrder'));
   assert.deepEqual(c.map((m) => m.op), ['testOrder', 'placeOrder']);
   assert.deepEqual(c[1].args, { symbol: 'WBETHETH', side: 'SELL', type: 'MARKET', quantity: '0.2000' });
+  await ctx.close();
+});
+
+test('world news vs prices: headlines scored and compared with index moves', async () => {
+  const { ctx, page } = await open({ bridge: true });
+  await page.waitForSelector('[data-testid=news-card] .pill', { timeout: 15000 });
+  const card = await page.textContent('[data-testid=news-card]');
+  assert.match(card, /Converging|Diverging|Unclear/);
+  assert.match(card, /S&P 500/);
+  assert.match(card, /headlines from Yahoo Finance/);
+  const calls = await page.evaluate(() => window.__bridgeCalls.filter((c) => c.op === 'fetchText').map((c) => c.args.url));
+  assert.ok(calls.length >= 4);
+  assert.ok(calls.every((u) => u.startsWith('https://')));
+  await ctx.close();
+});
+
+test('world news: browser without the app explains it needs the iPhone app', async () => {
+  const { ctx, page } = await open();
+  await page.waitForSelector('[data-testid=news-card] .note');
+  assert.match(await page.textContent('[data-testid=news-card]'), /iPhone app/);
   await ctx.close();
 });
